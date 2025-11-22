@@ -50,6 +50,16 @@ echo "LSST_PYTHON_USERLIB: $LSST_PYTHON_USERLIB"
 # Server settings
 ADDRESS="0.0.0.0"
 ORIGIN="$PFS_APP_HOSTNAME"
+PREFIX="quicklook"
+
+# Build command-line options based on PREFIX
+if [[ -n "$PREFIX" ]]; then
+  PREFIX_OPT="--prefix $PREFIX"
+  STATIC_DIRS_PATH="$PREFIX/assets"
+else
+  PREFIX_OPT=""
+  STATIC_DIRS_PATH="assets"
+fi
 
 # Determine mode from first argument
 MODE="${1:-production}"
@@ -57,24 +67,28 @@ MODE="${1:-production}"
 if [[ "$MODE" == "dev" ]]; then
   echo "Running in development mode with auto-reload"
   PORT="5206"
+  # shellcheck disable=SC2086
   python -m panel serve app.py \
     --address "$ADDRESS" \
     --port "$PORT" \
     --allow-websocket-origin="$ORIGIN:$PORT" \
     --allow-websocket-origin="localhost:$PORT" \
     --allow-websocket-origin="127.0.0.1:$PORT" \
-    --prefix quicklook \
+    $PREFIX_OPT \
+    --static-dirs "$STATIC_DIRS_PATH=$SCRIPT_DIR/assets" \
     --dev
 else
   echo "Running in production mode with multi-threading"
   PORT="5106"
+  # shellcheck disable=SC2086
   python -m panel serve app.py \
     --address "$ADDRESS" \
     --port "$PORT" \
     --allow-websocket-origin="$ORIGIN:$PORT" \
     --allow-websocket-origin="localhost:$PORT" \
     --allow-websocket-origin="127.0.0.1:$PORT" \
-    --prefix quicklook \
+    $PREFIX_OPT \
+    --static-dirs "$STATIC_DIRS_PATH=$SCRIPT_DIR/assets" \
     --num-threads 8
 fi
 
