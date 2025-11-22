@@ -55,10 +55,8 @@ PREFIX="quicklook"
 # Build command-line options based on PREFIX
 if [[ -n "$PREFIX" ]]; then
   PREFIX_OPT="--prefix $PREFIX"
-  STATIC_DIRS_PATH="$PREFIX/assets"
 else
   PREFIX_OPT=""
-  STATIC_DIRS_PATH="assets"
 fi
 
 # Determine mode from first argument
@@ -75,7 +73,7 @@ if [[ "$MODE" == "dev" ]]; then
     --allow-websocket-origin="localhost:$PORT" \
     --allow-websocket-origin="127.0.0.1:$PORT" \
     $PREFIX_OPT \
-    --static-dirs "$STATIC_DIRS_PATH=$SCRIPT_DIR/assets" \
+    --static-dirs "assets"="./assets" \
     --dev
 else
   echo "Running in production mode with multi-threading"
@@ -88,7 +86,7 @@ else
     --allow-websocket-origin="localhost:$PORT" \
     --allow-websocket-origin="127.0.0.1:$PORT" \
     $PREFIX_OPT \
-    --static-dirs "$STATIC_DIRS_PATH=$SCRIPT_DIR/assets" \
+    --static-dirs "assets"="./assets" \
     --num-threads 8
 fi
 

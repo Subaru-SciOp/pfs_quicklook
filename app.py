@@ -1748,8 +1748,14 @@ pn.template.FastListTemplate(
             font-display: swap;
         }
 
-        :root {
+        /* Global Reset & Override */
+        :root, body, .bk, .bk-root, :host {
+            font-family: 'Geist', sans-serif !important;
             --body-font: 'Geist', sans-serif !important;
+            --bk-font-family: 'Geist', sans-serif !important;
+
+            /* monospace numbers and better visibility (tnum, cv05) */
+            /* font-feature-settings: "tnum", "cv05" !important; */
         }
 
         /* Ensure MultiChoice widgets respect container width across all browsers */
