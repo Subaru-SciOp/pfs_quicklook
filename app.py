@@ -599,6 +599,15 @@ def load_data_callback(event=None):
                     "placeholder": "Filter",
                 },
             },
+            stylesheets=[
+                """
+                .tabulator-cell {
+                    font-family: 'Geist Mono', 'Courier New', monospace !important;
+                    /* Enables slashed zero */
+                    font-feature-settings: "zero" !important;
+                }
+                """
+            ],
         )
 
         # Apply styling
@@ -1722,10 +1731,31 @@ pn.template.FastListTemplate(
     sidebar_width=320,
     raw_css=[
         """
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        /* Local Variable Fonts */
+        @font-face {
+            font-family: 'Geist';
+            src: url('assets/fonts/Geist-Variable.woff2') format('woff2');
+            font-weight: 100 900;
+            font-style: normal;
+            font-display: swap;
+        }
 
-        :root {
-            --body-font: 'Inter', sans-serif !important;
+        @font-face {
+            font-family: 'Geist Mono';
+            src: url('assets/fonts/GeistMono-Variable.woff2') format('woff2');
+            font-weight: 100 900;
+            font-style: normal;
+            font-display: swap;
+        }
+
+        /* Global Reset & Override */
+        :root, body, .bk, .bk-root, :host {
+            font-family: 'Geist', sans-serif !important;
+            --body-font: 'Geist', sans-serif !important;
+            --bk-font-family: 'Geist', sans-serif !important;
+
+            /* monospace numbers and better visibility (tnum, cv05) */
+            /* font-feature-settings: "tnum", "cv05" !important; */
         }
 
         /* Ensure MultiChoice widgets respect container width across all browsers */
