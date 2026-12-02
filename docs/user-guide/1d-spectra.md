@@ -260,7 +260,7 @@ The 1D Spectra plot shows:
 **Legend Interaction** (Important!):
 
 - **Click legend entry** to mute/unmute that fiber
-- Muted fibers become faint (not completely hidden)
+- Muted fibers become faint (not completely hidden), and their error band is hidden
 - Click again to restore
 - **Default behavior**: Only first fiber visible, others muted
   - Click legend entries to show additional fibers
