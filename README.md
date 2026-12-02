@@ -36,8 +36,11 @@ This app replaces the previous Jupyter notebook-based quicklook tool ([check_qui
 git clone https://github.com/Subaru-SciOp/pfs_quicklook.git
 cd pfs_quicklook
 
-# Follow setup guide for detailed installation
-# See: docs/setup.md
+# Install Panel and other packages the LSST stack lacks (see docs/setup.md)
+bash scripts/install_userlib.bash /work/<your_username>/lsst-stack-local-pythonlibs
+
+# Configure .env (see docs/setup.md)
+cp .env.example .env
 
 # Launch application (production mode)
 bash ./launch_app.bash

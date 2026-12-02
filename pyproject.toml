@@ -1,8 +1,8 @@
 # NOTE: This package is NOT meant to be installed via `pip install .`
 # It requires the LSST Science Pipelines stack to be pre-installed.
 # Additional dependencies should be installed with:
-#   pip install --target $LSST_PYTHON_USERLIB -r requirements.txt
-# See README.md for installation instructions.
+#   bash scripts/install_userlib.bash
+# See docs/setup.md for installation instructions.
 
 [project]
 name = "pfs-quicklook"
@@ -37,6 +37,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
 ]
 
 dependencies = [

@@ -38,7 +38,7 @@ setup -v pfs_pipe2d
 
 # Check if LSST_PYTHON_USERLIB is set in .env file
 if [[ -z "$LSST_PYTHON_USERLIB" ]]; then
-  echo "Error: LSST_PYTHON_USERLIB is not set in .env file" >&2
+  echo "Error: LSST_PYTHON_USERLIB is not set in .env file (build it with scripts/install_userlib.bash)" >&2
   exit 1
 fi
 
@@ -91,8 +91,3 @@ else
 fi
 
 echo "Application started successfully on $ORIGIN:$PORT"
-
-
-# Notes
-# python3 -m pip install --target "$LSST_PYTHON_USERLIB" panel watchfiles loguru ipywidgets_bokeh ipympl python-dotenv joblib datashader "holoviews[recommended]"
-
