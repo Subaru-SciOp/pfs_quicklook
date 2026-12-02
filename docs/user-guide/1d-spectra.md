@@ -272,6 +272,22 @@ The 1D Spectra plot shows:
 - **Reset**: Restore original view
 - **Save**: Download plot as PNG image
 
+### Binning
+
+Faint targets are often too noisy to judge emission or absorption lines at full resolution. The **Binning (pixels)** control above the plot averages adjacent pixels to improve the signal-to-noise ratio.
+
+- Choose **1 (none)**, **3**, **5**, or **10** pixels per bin
+- The line and error band of every fiber update immediately, without rebuilding the plot
+- Zoom, pan, legend mute state, and hover are preserved, so you can zoom into a line first and then increase the binning
+- The selected bin size is shown in the plot title (e.g. "binned ×5") and in the **Log** tab
+- The initial y-axis range is always computed from the unbinned pixels and is not changed by rebinning; use box zoom to adjust it
+
+**Masking rule**: Pixels flagged `NO_DATA`, `SAT`, `BAD`, or `CR` in the mask, and pixels with a non-finite flux or variance, are excluded from the average. A bin with no usable pixels is left empty, so the line shows a gap there. At bin size 1 the raw pixels are shown as they are, including flagged pixels.
+
+**Bin position**: Each bin is plotted at the mean wavelength of all its pixels. The last bin may contain fewer pixels than the others.
+
+**Error propagation**: The binned flux is the plain mean of the usable pixels. The error band uses the sum of their variances divided by the square of their number, i.e. `var_bin = Σ var_i / n²`. For pixels with equal variance, the band narrows by a factor of √N. Because binning, unlike smoothing, produces independent points, the band remains a valid ±1σ uncertainty.
+
 ### Tips for Effective Use
 
 #### Comparing Similar Targets
@@ -451,9 +467,10 @@ The y-axis range is automatically calculated using:
 
 **Check**:
 
-1. Compare with other fibers of same type
-2. Verify exposure time and seeing conditions
-3. Check data reduction logs for issues
+1. Increase the [binning](#binning) to bring out lines in faint targets
+2. Compare with other fibers of same type
+3. Verify exposure time and seeing conditions
+4. Check data reduction logs for issues
 
 ### Missing Wavelength Regions
 
