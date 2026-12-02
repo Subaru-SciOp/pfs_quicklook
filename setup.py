@@ -6,9 +6,9 @@ This is a web application that requires the LSST Science Pipelines stack.
 
 Installation Instructions:
 1. Load LSST stack: source /work/stack/loadLSST.bash
-2. Setup PFS pipelines: setup -v pfs_pipe2d && setup -v display_matplotlib
+2. Setup PFS pipelines: setup -v pfs_pipe2d
 3. Install additional dependencies:
-   pip install --target $LSST_PYTHON_USERLIB -r requirements.txt
+   bash scripts/install_userlib.bash
 4. Run the application: bash launch_app.bash
 
 See README.md for detailed installation instructions.
@@ -30,7 +30,7 @@ to be pre-installed and configured.
 Proper installation steps:
   1. Load LSST stack environment
   2. Install additional dependencies with:
-     pip install --target $LSST_PYTHON_USERLIB -r requirements.txt
+     bash scripts/install_userlib.bash
   3. Configure .env file
   4. Launch with: bash launch_app.bash
 

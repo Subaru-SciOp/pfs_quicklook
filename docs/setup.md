@@ -12,9 +12,10 @@ You need to have access to one of PFSA servers to run this app. Also, you need a
 
 ```bash
 source /work/stack/loadLSST.bash
+setup -v pfs_pipe2d
 ```
 
-This loads the LSST Science Pipelines environment which provides the core data processing libraries required by PFS QuickLook.
+This loads the LSST Science Pipelines environment and the PFS pipeline, which provide the core data processing libraries required by PFS QuickLook. The current stack (`/work/stack` → `stack-2026-02-10`, `lsst-scipipe-12.1.0`) runs Python 3.13.
 
 ### 2. Clone the Repository
 
@@ -23,26 +24,32 @@ git clone https://github.com/Subaru-SciOp/pfs_quicklook.git
 cd pfs_quicklook
 ```
 
-### 3. Create Directory for Additional Python Packages
+### 3. Choose a Directory for Additional Python Packages
 
-The LSST stack doesn't include all packages required for the web interface (Panel, HoloViews, etc.). Create a directory to install these additional packages:
+The LSST stack doesn't include all packages required for the web interface (Panel, HoloViews, etc.). They are installed into a separate directory, the *userlib*, which the launch script adds to `PYTHONPATH`. A typical location is:
 
-```bash
-mkdir -p /work/<your_username>/lsst-stack-local-pythonlibs
+```text
+/work/<your_username>/lsst-stack-local-pythonlibs
 ```
 
-Replace `<your_username>` with your actual username.
+Replace `<your_username>` with your actual username. The install script in the next step creates the directory.
 
 ### 4. Install Required Python Packages
 
 ```bash
-# Verify you're using python3 from the LSST stack
-which python3
-# Should return something like: /work/stack-2025-06-06/conda/envs/lsst-scipipe-10.0.0/bin/python3
-
-# Install packages to the custom directory
-python3 -m pip install --target=/work/<your_username>/lsst-stack-local-pythonlibs -r requirements.txt
+bash scripts/install_userlib.bash /work/<your_username>/lsst-stack-local-pythonlibs
 ```
+
+The script loads the LSST stack itself, so it can run from a fresh shell. It:
+
+1. Installs `requirements.txt` with the stack's Python (`pip install --target`), pinning every package the stack already provides to the stack's version.
+2. Removes those stack-provided packages (numpy, scipy, matplotlib, ...) from the userlib, leaving only what the stack lacks.
+3. Builds the new userlib next to the target and swaps it in. An existing userlib is kept as `<dir>.bak-YYYYmmddHHMMSS`; delete it once the app runs.
+4. Checks that `panel` loads from the userlib and `numpy` from the stack.
+
+Do not run `pip install --target ... -r requirements.txt` directly. That copies numpy and other compiled packages into the userlib, where they shadow the stack's own copies. After a stack upgrade to a new Python version, those copies fail to import (see [Import Errors](#import-errors)).
+
+Once `LSST_PYTHON_USERLIB` is set in `.env` (step 5), the directory argument can be omitted.
 
 The required packages include:
 - `panel` - Web framework for the application
@@ -90,7 +97,7 @@ PFS_VISIT_REFRESH_INTERVAL=300
 PFS_APP_HOSTNAME=<your_server_hostname>
 
 # Location of additional Python packages
-# This directory contains packages installed with pip --target
+# This directory is built by scripts/install_userlib.bash
 LSST_PYTHON_USERLIB="/work/<your_username>/lsst-stack-local-pythonlibs"
 ```
 
@@ -129,9 +136,10 @@ LSST_PYTHON_USERLIB="/work/<your_username>/lsst-stack-local-pythonlibs"
 - Prevents accidental launches on wrong server
 
 **LSST_PYTHON_USERLIB**
-- Path to directory created in step 3
+- Path to the userlib built in step 4
 - Contains Panel and other dependencies not in LSST stack
 - Added to PYTHONPATH by launch script
+- Default target of `scripts/install_userlib.bash`
 
 ### 6. Launch the Application
 
@@ -209,7 +217,7 @@ Replace `<your_server_hostname>` with the actual hostname configured in `.env`.
 
 - **Update `.env`** as needed for different observation nights (change `PFS_BASE_COLLECTION`)
 - **Monitor application logs** for errors or performance issues
-- **Update dependencies** periodically: re-run `pip install` command from step 4
+- **Update dependencies** periodically, and always after the LSST stack is upgraded: re-run `bash scripts/install_userlib.bash`, then restart the application
 - **Check disk space** in datastore and temp directories
 
 ### Updating the Application
@@ -217,8 +225,8 @@ Replace `<your_server_hostname>` with the actual hostname configured in `.env`.
 ```bash
 cd /path/to/pfs_quicklook
 git pull
-# Reinstall dependencies if requirements.txt changed
-python3 -m pip install --target=/work/<your_username>/lsst-stack-local-pythonlibs -r requirements.txt
+# Rebuild the userlib if requirements.txt changed or the LSST stack was upgraded
+bash scripts/install_userlib.bash
 # Restart the application
 ```
 
@@ -235,13 +243,14 @@ python3 -m pip install --target=/work/<your_username>/lsst-stack-local-pythonlib
 
 ### Import Errors
 
-**Symptom**: Python import errors when launching
+**Symptom**: Python import errors when launching, for example `ImportError: Error importing numpy: you should not try to import numpy from its source directory`
+
+**Cause**: The userlib holds its own copy of numpy (or another compiled package) built for a different Python version than the current LSST stack. This happens after a stack upgrade when the userlib was installed with plain `pip install --target`.
 
 **Solution**:
 1. Verify LSST stack is loaded: `source /work/stack/loadLSST.bash`
 2. Check Python path includes custom library: `echo $PYTHONPATH`
-3. Verify packages installed correctly in custom directory
-4. Re-run pip install command from step 4
+3. Rebuild the userlib: `bash scripts/install_userlib.bash`
 
 ### Butler Configuration Errors
 
@@ -255,13 +264,12 @@ python3 -m pip install --target=/work/<your_username>/lsst-stack-local-pythonlib
 
 ### Package Installation Fails
 
-**Symptom**: pip install fails with permission errors
+**Symptom**: `scripts/install_userlib.bash` fails with permission errors
 
 **Solution**:
 1. Do NOT use `sudo` - should install to user directory only
-2. Verify you're using LSST stack Python: `which python3`
-3. Check `--target` path is writable by your user
-4. Try installing packages one at a time to identify problematic package
+2. Check that the target directory and its parent are writable by your user (the script creates `<dir>.new` and `<dir>.bak-*` next to it)
+3. Check the script's first lines of output: `Python:` should point into the LSST stack
 
 ### Port Already in Use
 

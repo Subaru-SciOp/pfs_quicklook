@@ -272,6 +272,9 @@ pfs_quicklook/
 ├── quicklook_core.py               # Core spectral processing functions (1,486 lines)
 ├── launch_app.bash                 # Environment setup and launch script
 ├── requirements.txt                # Python dependencies (Panel, etc.)
+├── scripts/
+│   ├── install_userlib.bash        # Builds $LSST_PYTHON_USERLIB with only the packages the stack lacks
+│   └── stack_dists.py              # Lists/prunes stack-provided distributions (used by install_userlib.bash)
 ├── pyproject.toml                  # Project metadata
 ├── README.md                       # Concise project overview with documentation links
 ├── CLAUDE.md                       # This file - comprehensive technical documentation
@@ -570,6 +573,7 @@ app_state = {
 - `LSST_PYTHON_USERLIB`: Path to additional Python packages installation directory (e.g., `/work/monodera/pyvenvs/lsst-stack-local-pythonlibs`)
   - Used by launch script to add custom packages to `PYTHONPATH`
   - Required for Panel and other dependencies not in LSST stack
+  - Built by `scripts/install_userlib.bash` (see [Install Additional Dependencies](#install-additional-dependencies))
 
 **Configuration Reload**:
 
@@ -581,9 +585,9 @@ app_state = {
 
 **Launch Requirements** ([launch_app.bash](launch_app.bash)):
 
-1. LSST stack environment (`loadLSST.bash`)
-2. PFS pipeline setup (`pfs_pipe2d`, `display_matplotlib`)
-3. Additional Python packages in custom location (`$LSST_PYTHON_USERLIB`)
+1. LSST stack environment (`loadLSST.bash`; currently `stack-2026-02-10`, `lsst-scipipe-12.1.0`, Python 3.13)
+2. PFS pipeline setup (`pfs_pipe2d`)
+3. Additional Python packages in custom location (`$LSST_PYTHON_USERLIB`), built by `scripts/install_userlib.bash`
 4. Hostname validation: Current hostname must match `PFS_APP_HOSTNAME`
 5. Server configuration:
    - **Development mode**: Port 5206, `--dev` flag (auto-reload on code changes)
@@ -1303,7 +1307,8 @@ Application uses loguru for logging. Check console output for detailed informati
 1. **Import Errors**: Ensure LSST stack is properly loaded before running
 
    - Run `source /work/stack/loadLSST.bash`
-   - Run `setup -v pfs_pipe2d` and `setup -v display_matplotlib`
+   - Run `setup -v pfs_pipe2d`
+   - `ImportError: Error importing numpy: you should not try to import numpy from its source directory` means the userlib holds a numpy built for another Python version (e.g. after a stack upgrade). Rebuild it with `bash scripts/install_userlib.bash`
 
 2. **Butler Errors**: Check datastore path and collection names
 
@@ -1432,10 +1437,9 @@ The launch script automatically:
 ```bash
 source /work/stack/loadLSST.bash
 setup -v pfs_pipe2d
-setup -v display_matplotlib
 export LSST_PYTHON_USERLIB="/work/monodera/pyvenvs/lsst-stack-local-pythonlibs"
 export PYTHONPATH="$LSST_PYTHON_USERLIB:$PYTHONPATH"
-python -m panel serve app.py --address 0.0.0.0 --allow-websocket-origin=<PFS_APP_HOSTNAME>:5206 --prefix quicklook --dev
+python -m panel serve app.py --address 0.0.0.0 --port 5206 --allow-websocket-origin=<PFS_APP_HOSTNAME>:5206 --prefix quicklook --static-dirs assets=./assets --dev
 ```
 
 **Production Mode**:
@@ -1443,23 +1447,21 @@ python -m panel serve app.py --address 0.0.0.0 --allow-websocket-origin=<PFS_APP
 ```bash
 source /work/stack/loadLSST.bash
 setup -v pfs_pipe2d
-setup -v display_matplotlib
 export LSST_PYTHON_USERLIB="/work/monodera/pyvenvs/lsst-stack-local-pythonlibs"
 export PYTHONPATH="$LSST_PYTHON_USERLIB:$PYTHONPATH"
-python -m panel serve app.py --address 0.0.0.0 --allow-websocket-origin=<PFS_APP_HOSTNAME>:5106 --prefix quicklook --num-threads 8
+python -m panel serve app.py --address 0.0.0.0 --port 5106 --allow-websocket-origin=<PFS_APP_HOSTNAME>:5106 --prefix quicklook --static-dirs assets=./assets --num-threads 8
 ```
 
 ### Install Additional Dependencies
 
 ```bash
-python3 -m pip install --target "$LSST_PYTHON_USERLIB" -r requirements.txt
+bash scripts/install_userlib.bash            # target: LSST_PYTHON_USERLIB from .env
+bash scripts/install_userlib.bash <dir>      # or an explicit directory
 ```
 
-Or install packages individually:
+The script loads the LSST stack, installs `requirements.txt` with the stack's Python while pinning every stack-provided package to the stack's version, and then removes those packages from the userlib. The userlib ends up with only what the stack lacks (Panel, Bokeh, HoloViews, datashader, loguru, ...), so it never shadows the stack's compiled packages. The new userlib is built in `<dir>.new` and swapped in, keeping the previous one as `<dir>.bak-YYYYmmddHHMMSS`.
 
-```bash
-python3 -m pip install --target "$LSST_PYTHON_USERLIB" panel holoviews bokeh watchfiles loguru ipywidgets_bokeh joblib colorcet datashader python-dotenv
-```
+Rerun it after every LSST stack upgrade. Do not run `pip install --target "$LSST_PYTHON_USERLIB" -r requirements.txt` directly: it copies numpy and other compiled packages into the userlib, and after the 2026-02-10 stack moved to Python 3.13, the userlib's py3.12 numpy broke every import.
 
 ## Contact & Support
 

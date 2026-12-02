@@ -64,6 +64,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 - `ModuleNotFoundError: No module named 'panel'`
 - `ModuleNotFoundError: No module named 'holoviews'`
 - `ImportError: cannot import name 'SpectrumSet'`
+- `ImportError: Error importing numpy: you should not try to import numpy from its source directory`
 
 **Solutions**:
 
@@ -78,17 +79,17 @@ This guide provides solutions to common issues you may encounter while using PFS
    ls /work/<your_username>/lsst-stack-local-pythonlibs/panel
    ```
 
-3. If missing, reinstall packages:
+3. If missing, or if numpy fails to import, rebuild the userlib:
    ```bash
-   python3 -m pip install --target=/work/<your_username>/lsst-stack-local-pythonlibs -r requirements.txt
+   bash scripts/install_userlib.bash
    ```
+   The numpy error means the userlib holds a numpy built for a different Python version than the LSST stack, typically after a stack upgrade. The script installs only the packages the stack lacks, so the stack's numpy is used. See [Setup Guide](setup.md#4-install-required-python-packages).
 
 **For PFS/LSST errors**:
 1. Ensure LSST stack environment is loaded
 2. Check PFS pipeline setup:
    ```bash
    setup -v pfs_pipe2d
-   setup -v display_matplotlib
    ```
 
 **For persistent issues**:
