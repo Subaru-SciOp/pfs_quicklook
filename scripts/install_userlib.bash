@@ -29,20 +29,11 @@ if [[ -z "$TARGET" ]]; then
 fi
 TARGET="$(realpath -m "$TARGET")"
 
+# Start from the stack's own PYTHONPATH. A userlib inherited from the caller
+# would make its packages count as stack-provided and be pruned from the build.
+unset PYTHONPATH
 source /work/stack/loadLSST.bash
 setup -v pfs_pipe2d
-
-# Drop the userlib from PYTHONPATH, however it is spelled, so the stack is seen on its own.
-# Otherwise its packages would count as stack-provided and be pruned from the new build.
-STACK_PYTHONPATH=()
-IFS=: read -ra ENTRIES <<< "${PYTHONPATH:-}"
-for entry in "${ENTRIES[@]}"; do
-  if [[ -n "$entry" && "$(realpath -m "$entry")" != "$TARGET" ]]; then
-    STACK_PYTHONPATH+=("$entry")
-  fi
-done
-PYTHONPATH="$(IFS=:; echo "${STACK_PYTHONPATH[*]}")"
-export PYTHONPATH
 
 echo "Python: $(which python) ($(python -V))"
 echo "Target: $TARGET"
