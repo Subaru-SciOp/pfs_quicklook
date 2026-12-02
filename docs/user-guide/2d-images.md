@@ -80,6 +80,16 @@ If data for certain arms is not available:
 - An informational note appears below the plots indicating which arms are missing
 - Example: "Note: Medium-resolution red arm (m) not available for SM1"
 
+## Display Range
+
+The **Display range** buttons above the SM tabs set which pixel values map to the full color range:
+
+- **median ± 1σ / 2σ / 3σ / 5σ** (default: median ± 3σ): the range is centered on the image median and extends N sigma on each side. σ is a robust noise estimate (1.4826 × the median absolute deviation) measured separately for each image, so each arm gets its own range. Use a smaller N (for example ± 1σ) to bring out faint traces, and a larger N to keep bright features from saturating.
+- **zscale**: astropy's ZScale interval.
+- **minmax**: the full range from the minimum to the maximum pixel value.
+
+All modes are linear. Changing the selection is instant: only the color limits are updated in your browser, and the server does not re-read data or resend the images. The hover tooltip always shows the raw pixel value.
+
 ## Interactive Controls
 
 Each 2D image plot provides interactive controls through the Bokeh toolbar:
