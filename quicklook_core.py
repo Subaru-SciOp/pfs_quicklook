@@ -16,7 +16,7 @@ from astropy.visualization import (
     MinMaxInterval,
     ZScaleInterval,
 )
-from bokeh.models import Band, ColumnDataSource, HoverTool, Legend, LegendItem
+from bokeh.models import ColumnDataSource, HoverTool, Legend, LegendItem
 from bokeh.palettes import Category10_10
 from bokeh.plotting import figure as bokeh_figure
 from dotenv import load_dotenv
@@ -1517,6 +1517,7 @@ def build_1d_bokeh_figure_single_visit(
     # 各fiberのレンダラーをグループ化して管理
     legend_items = []
     traces = []
+    line_renderers = []
 
     for i, fid in enumerate(fiber_ids):
         sel = pfsMerged.select(pfsConfig, fiberId=fid)
@@ -1579,23 +1580,25 @@ def build_1d_bokeh_figure_single_visit(
         )
         # 初期状態でミュート設定
         line.muted = is_muted
+        line_renderers.append(line)
 
-        band = Band(
-            base="base",
-            lower="lower",
-            upper="upper",
+        band = p.varea(
+            x="base",
+            y1="lower",
+            y2="upper",
             source=band_source,
             level="underlay",
             fill_alpha=0.25,
             fill_color=color,
+            muted_fill_alpha=0,
         )
-        band_renderer = p.add_layout(band)
-        # bandもmuteする
-        if hasattr(band_renderer, "muted"):
-            band_renderer.muted = is_muted
+        band.muted = is_muted
 
         # legend itemに追加
-        legend_items.append(LegendItem(label=f"fid={fid}", renderers=[line]))
+        legend_items.append(LegendItem(label=f"fid={fid}", renderers=[line, band]))
+
+    # Hit-test only the fiber lines: the bands and zero line lack the tooltip fields.
+    hover.renderers = line_renderers
 
     # Add zero line
     p.line(
