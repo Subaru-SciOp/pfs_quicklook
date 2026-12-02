@@ -60,6 +60,7 @@ def get_session_state():
                 "fiber_to_obcode": {},
             },
             "programmatic_update": False,
+            "plot_1d": None,
             "visit_discovery": {"status": None, "result": None, "error": None},
             "visit_cache": {},  # {visit_id: obsdate_utc} - caches validated visits
             "butler_cache": {},  # {(datastore, collection, visit): Butler} - caches Butler instances
@@ -354,7 +355,15 @@ config_info_text = pn.pane.Markdown(
 # --- Output panes ---
 pane_pfsconfig = pn.Column(sizing_mode="scale_width")
 pane_2d = pn.Column(sizing_mode="scale_width")
-pane_1d = pn.Column(height=550, sizing_mode="scale_width")
+pane_1d = pn.Column(min_height=550, sizing_mode="scale_width")
+bin_1d_sel = pn.widgets.RadioButtonGroup(
+    name="Binning (pixels)",
+    options={"1 (none)": 1, "3": 3, "5": 5, "10": 10},
+    value=1,
+    button_type="primary",
+    button_style="outline",
+    align="center",
+)
 pane_1d_image = pn.Column(sizing_mode="scale_width")
 log_md = pn.pane.Markdown("**Ready.**")
 
@@ -469,6 +478,7 @@ def load_data_callback(event=None):
     pane_2d.objects = []
     pane_1d.objects = []
     pane_1d_image.objects = []
+    get_session_state()["plot_1d"] = None
 
     try:
         status_text.object = f"**Loading visit {visit}...**"
@@ -1220,6 +1230,8 @@ def plot_1d_callback(event=None):
 
     visit = state["visit_data"]["visit"]
     fibers = fibers_mc.value
+    bin_size = bin_1d_sel.value
+    state["plot_1d"] = None
 
     try:
         # Show loading spinner in 1D Spectra tab
@@ -1232,24 +1244,30 @@ def plot_1d_callback(event=None):
         datastore, base_collection, _, _ = get_config()
 
         # Use Bokeh for rendering
-        p_fig1d = build_1d_bokeh_figure_single_visit(
+        plot_1d = build_1d_bokeh_figure_single_visit(
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
             fiber_ids=fibers,
+            bin_size=bin_size,
         )
+        state["plot_1d"] = plot_1d
 
-        # Replace spinner with plot in one atomic operation
-        bokeh_pane = pn.pane.Bokeh(p_fig1d, sizing_mode="scale_width")
-        pane_1d.objects = [bokeh_pane]
+        bokeh_pane = pn.pane.Bokeh(plot_1d.figure, sizing_mode="scale_width")
+        pane_1d.objects = [
+            pn.Row(pn.pane.HTML("Binning (pixels):", align="center"), bin_1d_sel),
+            bokeh_pane,
+        ]
         status_text.object = f"**1D plot created for visit {visit}**"
         pn.state.notifications.success("1D plot created", duration=2000)
 
         log_md.object = f"""**1D plot created**
 - visit: {visit}
 - fibers: {len(fibers)} selected ({fibers[:10]}{'...' if len(fibers) > 10 else ''})
+- bin size: {bin_size} px
 """
     except Exception as e:
+        state["plot_1d"] = None
         error_pane = pn.pane.Markdown(f"**Error:** {e}")
         pane_1d.objects = [error_pane]
         pn.state.notifications.error(f"Failed to show 1D spectra: {e}", duration=5000)
@@ -1263,6 +1281,25 @@ def plot_1d_callback(event=None):
         # Log execution time
         elapsed_time = time.time() - start_time
         logger.info(f"Show 1D Spectra completed in {elapsed_time:.2f} seconds")
+
+
+def on_bin_1d_change(event):
+    """Rebin the current 1D spectra plot when the bin size changes
+
+    Parameters
+    ----------
+    event : param.parameterized.Event
+        Widget value change event; ``event.new`` is the bin size in pixels
+    """
+    plot_1d = get_session_state()["plot_1d"]
+    if plot_1d is None:
+        return
+
+    plot_1d.apply_binning(event.new)
+    log_md.object = f"""**1D plot rebinned**
+- visit: {plot_1d.visit}
+- bin size: {event.new} px
+"""
 
 
 def plot_1d_image_callback(event=None):
@@ -1365,6 +1402,7 @@ def reset_app(event=None):
     pane_2d.objects = []
     pane_1d.objects = []
     pane_1d_image.objects = []
+    get_session_state()["plot_1d"] = None
     log_md.object = "**Reset.**"
     status_text.object = "**Ready**"
 
@@ -1689,6 +1727,7 @@ btn_reset.on_click(reset_app)
 btn_clear_selection.on_click(clear_selection_callback)
 obcode_mc.param.watch(on_obcode_change, "value")
 fibers_mc.param.watch(on_fiber_change, "value")
+bin_1d_sel.param.watch(on_bin_1d_change, "value")
 
 
 # --- Layout ---

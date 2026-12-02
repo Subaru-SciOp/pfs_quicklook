@@ -4,6 +4,7 @@
 import os
 import sys
 import traceback
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import holoviews as hv
@@ -21,6 +22,7 @@ from bokeh.plotting import figure as bokeh_figure
 from dotenv import load_dotenv
 from joblib import Parallel, delayed
 from loguru import logger
+from spectrum_binning import bin_spectrum
 
 # Configure logger with INFO level
 logger.remove()  # Remove default handler
@@ -1360,6 +1362,85 @@ def compute_percentile_ylim(
     return (float(y_min), float(y_max))
 
 
+@dataclass
+class FiberTrace:
+    """Raw spectrum of one fiber and the Bokeh sources that display it
+
+    Attributes
+    ----------
+    fiber_id : int
+        Fiber ID
+    obj_id : str
+        Object ID (string to avoid JavaScript integer overflow)
+    ob_code : str
+        OB code
+    wavelength, flux, variance, mask : ndarray
+        Raw pixel arrays from pfsMerged
+    line_source : ColumnDataSource
+        Source of the flux line (wavelength, flux, fiber_id, obj_id, ob_code)
+    band_source : ColumnDataSource
+        Source of the error band (base, lower, upper)
+    """
+
+    fiber_id: int
+    obj_id: str
+    ob_code: str
+    wavelength: np.ndarray
+    flux: np.ndarray
+    variance: np.ndarray
+    mask: np.ndarray
+    line_source: ColumnDataSource
+    band_source: ColumnDataSource
+
+
+@dataclass
+class Spectra1DPlot:
+    """Bokeh figure of 1D spectra together with the data needed to rebin it
+
+    Attributes
+    ----------
+    figure : bokeh.plotting.figure
+        Plot whose line and band sources are rebinned
+    traces : list of FiberTrace
+        One entry per plotted fiber
+    mask_flags : int
+        Mask bits excluding a pixel from binning
+    visit : int
+        Visit number
+    """
+
+    figure: bokeh_figure
+    traces: list[FiberTrace]
+    mask_flags: int
+    visit: int
+
+    def apply_binning(self, bin_size: int) -> None:
+        """Rebin every line and band and show the bin size in the title
+
+        Parameters
+        ----------
+        bin_size : int
+            Number of consecutive pixels per bin (1 shows the raw pixels)
+        """
+        for t in self.traces:
+            wav, flx, var = bin_spectrum(
+                t.wavelength, t.flux, t.variance, t.mask, bin_size, self.mask_flags
+            )
+            err = var**0.5
+            n = len(wav)
+            t.line_source.data = dict(
+                wavelength=wav,
+                flux=flx,
+                fiber_id=[t.fiber_id] * n,
+                obj_id=[t.obj_id] * n,
+                ob_code=[t.ob_code] * n,
+            )
+            t.band_source.data = dict(base=wav, lower=flx - err, upper=flx + err)
+
+        suffix = f" (binned ×{bin_size})" if bin_size > 1 else ""
+        self.figure.title.text = f"1D Spectra - visit={self.visit}{suffix}"
+
+
 # --- 1D spectra builder using Bokeh (single visit) ---
 def build_1d_bokeh_figure_single_visit(
     datastore: str,
@@ -1367,7 +1448,8 @@ def build_1d_bokeh_figure_single_visit(
     visit: int,
     fiber_ids,
     ylim=None,
-):
+    bin_size: int = 1,
+) -> Spectra1DPlot:
     """Build interactive Bokeh plot for 1D spectra of selected fibers
 
     Creates multi-fiber overlay plot with error bands, interactive legend,
@@ -1385,13 +1467,15 @@ def build_1d_bokeh_figure_single_visit(
         Fiber IDs to display
     ylim : tuple of float, optional
         Y-axis limits as (ymin, ymax). If None (default), automatically
-        calculates limits using percentile-based method that handles
-        emission lines and noise robustly.
+        calculates limits from the raw (unbinned) pixels using a
+        percentile-based method that handles emission lines and noise robustly.
+    bin_size : int, optional
+        Number of consecutive pixels averaged per plotted point (default 1)
 
     Returns
     -------
-    bokeh.plotting.figure
-        Bokeh figure object with configured plot
+    Spectra1DPlot
+        Figure plus per-fiber data; call ``apply_binning`` to rebin it
     """
     b = get_butler(datastore, base_collection, visit)
     pfsConfig = b.get("pfsConfig", visit=visit)
@@ -1427,142 +1511,124 @@ def build_1d_bokeh_figure_single_visit(
     )
     p.add_tools(hover)
 
-    try:
-        # 複数ファイバー重ね描き
-        colors = Category10_10
+    # 複数ファイバー重ね描き
+    colors = Category10_10
 
-        # 各fiberのレンダラーをグループ化して管理
-        legend_items = []
+    # 各fiberのレンダラーをグループ化して管理
+    legend_items = []
+    traces = []
 
-        # Collect flux/mask/variance for automatic ylim calculation
-        flux_arrays = []
-        mask_arrays = []
-        variance_arrays = []
+    for i, fid in enumerate(fiber_ids):
+        sel = pfsMerged.select(pfsConfig, fiberId=fid)
+        wav = sel.wavelength[0]
+        flx = sel.flux[0]
+        var = sel.variance[0]
+        msk = sel.mask[0]
 
-        for i, fid in enumerate(fiber_ids):
-            sel = pfsMerged.select(pfsConfig, fiberId=fid)
-            wav = sel.wavelength[0]
-            flx = sel.flux[0]
-            var = sel.variance[0]
-            msk = sel.mask[0]
-            err = (var**0.5) if var is not None else None
+        # pfsConfigから該当fiberの情報を取得
+        pfs_sel = pfsConfig.select(fiberId=fid)
+        obj_id = str(
+            pfs_sel.objId[0]
+        )  # Convert to string to avoid JavaScript integer overflow
+        ob_code = pfs_sel.obCode[0]
 
-            # Collect arrays for ylim calculation
-            flux_arrays.append(flx)
-            mask_arrays.append(msk)
-            if var is not None:
-                variance_arrays.append(var)
+        color = colors[i % len(colors)]
 
-            # pfsConfigから該当fiberの情報を取得
-            pfs_sel = pfsConfig.select(fiberId=fid)
-            obj_id = str(
-                pfs_sel.objId[0]
-            )  # Convert to string to avoid JavaScript integer overflow
-            ob_code = pfs_sel.obCode[0]
+        # 初期状態: 最初のfid以外はmute
+        is_muted = i != 0
 
-            color = colors[i % len(colors)]
-
-            # 初期状態: 最初のfid以外はmute
-            is_muted = i != 0
-
-            # ColumnDataSourceを使用してメタデータを含める
-            source = ColumnDataSource(
-                data=dict(
-                    wavelength=wav,
-                    flux=flx,
-                    fiber_id=[fid] * len(wav),
-                    obj_id=[obj_id] * len(wav),
-                    ob_code=[ob_code] * len(wav),
-                )
+        # ColumnDataSourceを使用してメタデータを含める
+        line_source = ColumnDataSource(
+            data=dict(
+                wavelength=wav,
+                flux=flx,
+                fiber_id=[fid] * len(wav),
+                obj_id=[obj_id] * len(wav),
+                ob_code=[ob_code] * len(wav),
             )
-
-            # Plot line
-            line = p.line(
-                "wavelength",
-                "flux",
-                source=source,
-                line_width=2,
-                alpha=0.85,
-                color=color,
-                name=f"fid={fid}",
-                muted_alpha=0.1,  # ミュート時の透明度
-                muted_color=color,
+        )
+        err = var**0.5
+        band_source = ColumnDataSource(
+            data=dict(base=wav, lower=flx - err, upper=flx + err)
+        )
+        traces.append(
+            FiberTrace(
+                fiber_id=fid,
+                obj_id=obj_id,
+                ob_code=ob_code,
+                wavelength=wav,
+                flux=flx,
+                variance=var,
+                mask=msk,
+                line_source=line_source,
+                band_source=band_source,
             )
-            # 初期状態でミュート設定
-            line.muted = is_muted
-
-            # レンダラーのリスト（line + band）
-            renderers = [line]
-
-            # Add error band if available
-            if err is not None:
-                source = ColumnDataSource(
-                    data=dict(
-                        base=wav,
-                        lower=flx - err,
-                        upper=flx + err,
-                    )
-                )
-                band = Band(
-                    base="base",
-                    lower="lower",
-                    upper="upper",
-                    source=source,
-                    level="underlay",
-                    fill_alpha=0.25,
-                    fill_color=color,
-                )
-                band_renderer = p.add_layout(band)
-                # bandもmuteする
-                if hasattr(band_renderer, "muted"):
-                    band_renderer.muted = is_muted
-
-            # legend itemに追加
-            legend_items.append(LegendItem(label=f"fid={fid}", renderers=[line]))
-
-        # Add zero line
-        p.line(
-            [wav.min(), wav.max()],
-            [0, 0],
-            line_dash="dashed",
-            color="black",
-            line_width=1,
         )
 
-        # Configure legend - 手動でlegendを作成
-
-        legend = Legend(items=legend_items, location="top_left", click_policy="mute")
-        legend.label_text_font_size = "12pt"
-        p.add_layout(legend, "right")
-
-        # Calculate and set y-axis limits
-        if ylim is None:
-            # Automatic ylim calculation using percentile-based method
-            variance_for_calc = (
-                variance_arrays if len(variance_arrays) == len(flux_arrays) else None
-            )
-            ylim = compute_percentile_ylim(
-                flux_arrays, mask_arrays, variance_for_calc, mask_flags
-            )
-            logger.info(f"Auto-calculated ylim: {ylim}")
-
-        # Apply y-axis limits
-        p.y_range.start = ylim[0]
-        p.y_range.end = ylim[1]
-
-    except Exception as e:
-        # Create error figure
-        p = bokeh_figure(width=512, height=300, title="Error")
-        p.text(
-            x=[0.5],
-            y=[0.5],
-            text=[f"1D build failed:\n{e}"],
-            text_align="center",
-            text_baseline="middle",
+        # Plot line
+        line = p.line(
+            "wavelength",
+            "flux",
+            source=line_source,
+            line_width=2,
+            alpha=0.85,
+            color=color,
+            name=f"fid={fid}",
+            muted_alpha=0.1,  # ミュート時の透明度
+            muted_color=color,
         )
-        logger.error(f"Failed to build 1D Bokeh figure: {e}")
+        # 初期状態でミュート設定
+        line.muted = is_muted
 
-    return p
+        band = Band(
+            base="base",
+            lower="lower",
+            upper="upper",
+            source=band_source,
+            level="underlay",
+            fill_alpha=0.25,
+            fill_color=color,
+        )
+        band_renderer = p.add_layout(band)
+        # bandもmuteする
+        if hasattr(band_renderer, "muted"):
+            band_renderer.muted = is_muted
+
+        # legend itemに追加
+        legend_items.append(LegendItem(label=f"fid={fid}", renderers=[line]))
+
+    # Add zero line
+    p.line(
+        [wav.min(), wav.max()],
+        [0, 0],
+        line_dash="dashed",
+        color="black",
+        line_width=1,
+    )
+
+    # Configure legend - 手動でlegendを作成
+    legend = Legend(items=legend_items, location="top_left", click_policy="mute")
+    legend.label_text_font_size = "12pt"
+    p.add_layout(legend, "right")
+
+    # Calculate and set y-axis limits
+    if ylim is None:
+        ylim = compute_percentile_ylim(
+            [t.flux for t in traces],
+            [t.mask for t in traces],
+            [t.variance for t in traces],
+            mask_flags,
+        )
+        logger.info(f"Auto-calculated ylim: {ylim}")
+
+    # Apply y-axis limits
+    p.y_range.start = ylim[0]
+    p.y_range.end = ylim[1]
+
+    plot = Spectra1DPlot(figure=p, traces=traces, mask_flags=mask_flags, visit=visit)
+    if bin_size > 1:
+        plot.apply_binning(bin_size)
+    return plot
 
 
 # --- 1D spectra as 2D image (single visit) ---
