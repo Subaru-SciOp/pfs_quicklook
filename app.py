@@ -4,6 +4,7 @@
 import threading
 import time
 
+import holoviews as hv
 import numpy as np
 import panel as pn
 from bokeh.models.widgets.tables import NumberFormatter
@@ -382,6 +383,29 @@ range_1d_image_sel = pn.widgets.RadioButtonGroup(
 )
 pane_1d_image = pn.Column(sizing_mode="scale_width")
 RANGE_PANES = {"2d": pane_2d, "1d_image": pane_1d_image}
+
+
+def range_spinner_css(frame_height=500):
+    """Place the display-range spinner at the center of the 1D image frame.
+
+    Panel centers a small gray spinner on the whole pane, which puts it off
+    the images (or off screen for the wide 2D layout) and makes it hard to
+    see on an image. The 1D image frame is 1000 px wide and starts 90 px
+    from the pane's left edge and 79 px from its top. The 2D pane uses the
+    same spot so the spinner does not move between the tabs. The size
+    matches the 100 px spinner shown while plots are created.
+    """
+    top = 79 + frame_height // 2
+    return (
+        ":host(.pn-loading):before {"
+        f" top: {top}px !important; left: 590px !important;"
+        " width: 100px !important; height: 100px !important;"
+        " -webkit-mask-size: contain !important;"
+        " background-color: var(--panel-primary-color, #0072b5) !important; }"
+    )
+
+
+pane_2d.stylesheets = [range_spinner_css()]
 log_md = pn.pane.Markdown("**Ready.**")
 
 
@@ -1428,6 +1452,10 @@ def plot_1d_image_callback(event=None):
 
         # Replace spinner with image in one atomic operation
         hv_pane = pn.pane.HoloViews(hv_img, backend="bokeh")
+        frame_height = hv.Store.lookup_options("bokeh", hv_img, "plot").kwargs.get(
+            "frame_height", 500
+        )
+        pane_1d_image.stylesheets = [range_spinner_css(frame_height)]
         pane_1d_image.objects = [
             pn.Row(
                 pn.pane.HTML("Display range:", align="center"), range_1d_image_sel
