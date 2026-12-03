@@ -1216,7 +1216,7 @@ Valid fiber IDs: 1-2604
 2D images and the 1D Image tab share one display-range mechanism ([display_range.py](display_range.py)):
 
 - Images are sent to the browser as raw float32 values, with a linear color mapper.
-- `compute_display_stats()` (run in the joblib worker for 2D) gives median, sigma (1.4826 × MAD), zscale limits, and finite min/max, using a ~1 Mpix strided subsample for the robust statistics and the full array for min/max.
+- `compute_display_stats()` (run in the joblib worker for 2D) gives median, sigma (astropy `mad_std`, i.e. 1.4826 × MAD), zscale limits, and finite min/max, using a ~1 Mpix strided subsample for the robust statistics and the full array for min/max.
 - Modes (`DISPLAY_RANGE_MODES`): `median ± 1σ/2σ/3σ/5σ` (default `median ± 3σ`), `zscale` (astropy `ZScaleInterval`), `minmax`.
 - `display_limits(stats, mode)` maps a mode to `(low, high)`.
 - The app keeps `state["color_mappers"] = {"2d": {}, "1d_image": {}}`, each `{key: (LinearColorMapper, DisplayStats)}`, filled by an `on_mapper` plot hook. The `range_2d_sel` / `range_1d_image_sel` watchers call `mapper.update(low=, high=)` inside `pn.io.unlocked()` (required because watchers run in a worker thread with `--num-threads`). Only ~600 bytes are sent, no image data.

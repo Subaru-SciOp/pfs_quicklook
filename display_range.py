@@ -8,6 +8,7 @@ mode are then a table lookup, so switching modes needs no image data.
 from dataclasses import dataclass
 
 import numpy as np
+from astropy.stats import mad_std
 from astropy.visualization import ZScaleInterval
 
 SIGMA_MODES = {
@@ -19,7 +20,6 @@ SIGMA_MODES = {
 DISPLAY_RANGE_MODES = [*SIGMA_MODES, "zscale", "minmax"]
 DEFAULT_DISPLAY_RANGE = "median ± 3σ"
 
-_MAD_TO_SIGMA = 1.4826
 _TARGET_SAMPLE_SIZE = 1e6
 
 
@@ -28,7 +28,7 @@ class DisplayStats:
     """Per-image statistics needed to derive display limits (pickle-able)."""
 
     median: float
-    sigma: float  # 1.4826 * MAD
+    sigma: float  # MAD scaled to a Gaussian sigma (astropy mad_std)
     z1: float  # ZScaleInterval lower limit
     z2: float  # ZScaleInterval upper limit
     vmin: float  # finite minimum over the full array
@@ -48,7 +48,7 @@ def compute_display_stats(image: np.ndarray) -> DisplayStats:
         raise ValueError("image has no finite pixels")
 
     median = float(np.median(sample))
-    sigma = _MAD_TO_SIGMA * float(np.median(np.abs(sample - median)))
+    sigma = float(mad_std(sample))
     z1, z2 = ZScaleInterval().get_limits(sample)
 
     finite = image[np.isfinite(image)]
