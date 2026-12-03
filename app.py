@@ -1295,7 +1295,10 @@ def on_bin_1d_change(event):
     if plot_1d is None:
         return
 
-    plot_1d.apply_binning(event.new)
+    # With --num-threads this watcher runs in a worker thread without the
+    # Bokeh document lock, so model writes must go through unlocked().
+    with pn.io.unlocked():
+        plot_1d.apply_binning(event.new)
     log_md.object = f"""**1D plot rebinned**
 - visit: {plot_1d.visit}
 - bin size: {event.new} px
