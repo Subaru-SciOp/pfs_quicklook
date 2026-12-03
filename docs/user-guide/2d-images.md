@@ -88,7 +88,7 @@ The **Display range** buttons above the SM tabs set which pixel values map to th
 - **zscale**: astropy's ZScale interval.
 - **minmax**: the full range from the minimum to the maximum pixel value.
 
-All modes are linear. Changing the selection is instant: only the color limits are updated in your browser, and the server does not re-read data or resend the images. The hover tooltip always shows the raw pixel value.
+All modes are linear. Changing the selection does not re-read data or resend the images: only the color limits are sent to your browser. The browser then recolors the images in the visible SM tab, which takes a few seconds for full 4k images (about 7 seconds for three arms in Firefox). A loading spinner covers the images until it finishes. The hover tooltip always shows the raw pixel value.
 
 ## Interactive Controls
 

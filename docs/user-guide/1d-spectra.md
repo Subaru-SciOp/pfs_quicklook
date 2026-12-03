@@ -71,7 +71,7 @@ The gallery view displays a 2D image where:
 
 ### Display Range
 
-The gallery view has the same **Display range** control as the 2D Images tab: median ± 1σ / 2σ / 3σ / 5σ, zscale, and minmax. Here the statistics are computed over the whole flux array. All modes are linear, and changing the selection is instant (only the color limits are updated in the browser). See [Display Range](2d-images.md#display-range) for details.
+The gallery view has the same **Display range** control as the 2D Images tab: median ± 1σ / 2σ / 3σ / 5σ, zscale, and minmax. Here the statistics are computed over the whole flux array. All modes are linear. Changing the selection sends only the color limits to the browser, and a loading spinner shows while the browser recolors the image. See [Display Range](2d-images.md#display-range) for details.
 
 ### Interactive Controls
 

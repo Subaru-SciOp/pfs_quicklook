@@ -381,6 +381,7 @@ range_1d_image_sel = pn.widgets.RadioButtonGroup(
     align="center",
 )
 pane_1d_image = pn.Column(sizing_mode="scale_width")
+RANGE_PANES = {"2d": pane_2d, "1d_image": pane_1d_image}
 log_md = pn.pane.Markdown("**Ready.**")
 
 
@@ -485,15 +486,27 @@ def apply_display_range(group, event):
     """Apply the selected display range to every registered image of ``group``.
 
     Only the color mapper limits change (about 600 bytes), so the image data
-    is not resent. ``pn.io.unlocked()`` is required because widget watchers
-    run in a worker thread under ``--num-threads``.
+    is not resent. The browser then recolors every visible 4k image, which
+    takes seconds, so the pane shows its loading spinner meanwhile. The
+    limits are sent 100 ms after the spinner so the browser can draw the
+    spinner before it starts recoloring.
     """
     mode = event.new
+    pane = RANGE_PANES[group]
     registry = get_session_state()["color_mappers"][group]
-    with pn.io.unlocked():
+    doc = pn.state.curdoc
+
+    def apply():
         for mapper, stats in registry.values():
             low, high = display_limits(stats, mode)
             mapper.update(low=low, high=high)
+        pane.loading = False
+
+    # Watchers run in a worker thread under --num-threads: model writes need
+    # unlocked(), and only add_next_tick_callback is safe to call from here.
+    with pn.io.unlocked():
+        pane.loading = True
+    doc.add_next_tick_callback(lambda: doc.add_timeout_callback(apply, 100))
 
 
 def load_data_callback(event=None):
