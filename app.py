@@ -394,14 +394,26 @@ def range_spinner_css(frame_height=500):
     from the pane's left edge and 79 px from its top. The 2D pane uses the
     same spot so the spinner does not move between the tabs. The size
     matches the 100 px spinner shown while plots are created.
+
+    Panel's spinner is an SVG mask animated with SMIL, which runs on the
+    browser's main thread and freezes while the browser recolors the
+    images. A CSS ring rotated by a transform animation runs on the
+    compositor instead, so it keeps turning.
     """
     top = 79 + frame_height // 2
     return (
+        "@keyframes range-spin {"
+        " from { transform: translate(-50%, -50%) rotate(0deg); }"
+        " to { transform: translate(-50%, -50%) rotate(360deg); } }"
         ":host(.pn-loading):before {"
         f" top: {top}px !important; left: 590px !important;"
         " width: 100px !important; height: 100px !important;"
-        " -webkit-mask-size: contain !important;"
-        " background-color: var(--panel-primary-color, #0072b5) !important; }"
+        " box-sizing: border-box;"
+        " -webkit-mask-image: none !important; mask-image: none !important;"
+        " background: none !important;"
+        " border: 10px solid var(--panel-primary-color, #0072b5);"
+        " border-right-color: transparent; border-radius: 50%;"
+        " animation: range-spin 1s linear infinite; }"
     )
 
 
