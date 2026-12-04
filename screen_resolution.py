@@ -27,12 +27,12 @@ plot.trigger_event(new RangesUpdate(x_range.start, x_range.end, y_range.start, y
 """
 
 
-def _regrid(image, aggregator, x_range, y_range, width, height):
+def _regrid(image, aggregator, width, height):
+    """Regrid over the image's own range. regrid sizes its output as int() of the
+    requested span over the image's span, so any other ratio can lose a pixel."""
     return regrid(
         image,
         aggregator=aggregator,
-        x_range=x_range,
-        y_range=y_range,
         width=width,
         height=height,
         dynamic=False,
@@ -40,7 +40,7 @@ def _regrid(image, aggregator, x_range, y_range, width, height):
     )
 
 
-def _first_keeping_nan(image, x_range, y_range, width, height):
+def _first_keeping_nan(image, width, height):
     """datashader ``first`` skips NaN and would take the next pixel, so NaN is
     regridded as a separate finite mask."""
     names = [d.name for d in image.vdims]
@@ -48,7 +48,7 @@ def _first_keeping_nan(image, x_range, y_range, width, height):
     finite = hv.Image(
         image.data.fillna(0).assign(masks), kdims=image.kdims, vdims=names + list(masks)
     )
-    out = _regrid(finite, LOOKUP_AGGREGATOR, x_range, y_range, width, height).data
+    out = _regrid(finite, LOOKUP_AGGREGATOR, width, height).data
     return xr.Dataset({n: out[n].where(out[f"{n} is nan"] == 0) for n in names})
 
 
@@ -70,7 +70,8 @@ def resample(image, lookup_vdims, x_range, y_range, width, height, sampled_kdims
     Parameters
     ----------
     image : hv.Image
-        Full-resolution image.
+        Full-resolution image. With an xarray backend the window is a view, not
+        a copy.
     lookup_vdims : sequence of str
         Names of vdims that must stay real source values (resampled with
         ``first``). Every other vdim is averaged (``mean``), except along
@@ -94,44 +95,40 @@ def resample(image, lookup_vdims, x_range, y_range, width, height, sampled_kdims
         off the image becomes the two pixels at the nearest edge. When the
         expanded window has no more detector pixels than the frame has screen
         pixels in both axes, the result is the source pixels of that window
-        unchanged, on the source's own pixel grid. Otherwise it is resampled.
+        unchanged, on the source's own pixel grid. Otherwise those pixels are
+        resampled, and along an axis that fits the frame the output still has one
+        pixel per source pixel.
     """
     left, bottom, right, top = image.bounds.lbrt()
     x_range = _snap(x_range or (left, right), left, right, image.xdensity)
     y_range = _snap(y_range or (bottom, top), bottom, top, image.ydensity)
     n_x = round((x_range[1] - x_range[0]) * image.xdensity)
     n_y = round((y_range[1] - y_range[0]) * image.ydensity)
+    window = image[x_range[0] : x_range[1], y_range[0] : y_range[1]]
     if n_x <= width and n_y <= height:
-        return image[x_range[0] : x_range[1], y_range[0] : y_range[1]]
+        return window
+    x_dim, y_dim = (d.name for d in image.kdims)
+    size = (
+        n_x if x_dim in sampled_kdims else width,
+        n_y if y_dim in sampled_kdims else height,
+    )
     names = [d.name for d in image.vdims]
     values = [n for n in names if n not in lookup_vdims]
     lookups = [n for n in names if n in lookup_vdims]
-
-    parts = []
-    if values:
-        x_dim, y_dim = (d.name for d in image.kdims)
-        mean = _regrid(
-            image.reindex(vdims=values),
-            VALUE_AGGREGATOR,
-            x_range,
-            y_range,
-            n_x if x_dim in sampled_kdims else width,
-            n_y if y_dim in sampled_kdims else height,
+    parts = [
+        _regrid(window.reindex(vdims=group), aggregator, *size).data
+        for group, aggregator in (
+            (values, VALUE_AGGREGATOR),
+            (lookups, LOOKUP_AGGREGATOR),
         )
-        if sampled_kdims:
-            parts.append(_first_keeping_nan(mean, x_range, y_range, width, height))
-        else:
-            parts.append(mean.data)
-    if lookups:
-        lookup = _regrid(
-            image.reindex(vdims=lookups), LOOKUP_AGGREGATOR, x_range, y_range, width, height
+        if group
+    ]
+    out = hv.Image(xr.merge(parts, join="exact"), kdims=image.kdims, vdims=image.vdims)
+    if sampled_kdims:
+        out = hv.Image(
+            _first_keeping_nan(out, width, height), kdims=image.kdims, vdims=image.vdims
         )
-        parts.append(lookup.data)
-    return hv.Image(
-        xr.merge(parts, join="exact"),
-        kdims=image.kdims,
-        vdims=image.vdims,
-    )
+    return out
 
 
 def screen_resolution(image, lookup_vdims=(), sampled_kdims=()):
@@ -153,6 +150,7 @@ def screen_resolution(image, lookup_vdims=(), sampled_kdims=()):
         and the size from its frame, so the view is recomputed on every zoom,
         pan and resize.
     """
+    image = image.clone(datatype=["xarray"])
     ranges = hv.streams.RangeXY()
     size = hv.streams.PlotSize()
 
