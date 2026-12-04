@@ -1643,7 +1643,7 @@ def build_1d_spectra_as_image(
             f"Created image: {n_fibers} fibers × {n_wavelength} wavelengths, plot size {plot_width}x{plot_height}"
         )
 
-        hooks = (
+        hooks = [refresh_on_doubletap] + (
             [_color_mapper_hook(on_mapper, "1d_image", stats)]
             if on_mapper is not None
             else []
