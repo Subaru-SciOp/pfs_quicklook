@@ -4,7 +4,6 @@
 import threading
 import time
 
-import holoviews as hv
 import numpy as np
 import panel as pn
 from bokeh.models.widgets.tables import NumberFormatter
@@ -389,43 +388,7 @@ range_1d_image_sel = pn.widgets.RadioButtonGroup(
     align="center",
 )
 pane_1d_image = pn.Column(sizing_mode="scale_width")
-RANGE_PANES = {"2d": pane_2d, "1d_image": pane_1d_image}
 RANGE_SELECTORS = {"2d": range_2d_sel, "1d_image": range_1d_image_sel}
-
-
-def range_spinner_css(frame_height=500):
-    """Place the display-range spinner at the center of the 1D image frame.
-
-    Panel centers a small gray spinner on the whole pane, which puts it off
-    the images (or off screen for the wide 2D layout) and makes it hard to
-    see on an image. The 1D image frame is 1000 px wide and starts 90 px
-    from the pane's left edge and 79 px from its top. The 2D pane uses the
-    same spot so the spinner does not move between the tabs. The size
-    matches the 100 px spinner shown while plots are created.
-
-    Panel's spinner is an SVG mask animated with SMIL, which runs on the
-    browser's main thread and freezes while the browser recolors the
-    images. A CSS ring rotated by a transform animation runs on the
-    compositor instead, so it keeps turning.
-    """
-    top = 79 + frame_height // 2
-    return (
-        "@keyframes range-spin {"
-        " from { transform: translate(-50%, -50%) rotate(0deg); }"
-        " to { transform: translate(-50%, -50%) rotate(360deg); } }"
-        ":host(.pn-loading):before {"
-        f" top: {top}px !important; left: 590px !important;"
-        " width: 100px !important; height: 100px !important;"
-        " box-sizing: border-box;"
-        " -webkit-mask-image: none !important; mask-image: none !important;"
-        " background: none !important;"
-        " border: 10px solid var(--panel-primary-color, #0072b5);"
-        " border-right-color: transparent; border-radius: 50%;"
-        " animation: range-spin 1s linear infinite; }"
-    )
-
-
-pane_2d.stylesheets = [range_spinner_css()]
 log_md = pn.pane.Markdown("**Ready.**")
 
 
@@ -535,27 +498,15 @@ def apply_display_range(group, event):
     """Apply the selected display range to every registered image of ``group``.
 
     Only the color mapper limits change (about 600 bytes), so the image data
-    is not resent. The browser then recolors every visible 4k image, which
-    takes seconds, so the pane shows its loading spinner meanwhile. The
-    limits are sent 100 ms after the spinner so the browser can draw the
-    spinner before it starts recoloring.
+    is not resent.
     """
-    mode = event.new
-    pane = RANGE_PANES[group]
     registry = get_session_state()["color_mappers"][group]
-    doc = pn.state.curdoc
-
-    def apply():
-        for mapper, stats in registry.values():
-            low, high = display_limits(stats, mode)
-            mapper.update(low=low, high=high)
-        pane.loading = False
-
     # Watchers run in a worker thread under --num-threads: model writes need
-    # unlocked(), and only add_next_tick_callback is safe to call from here.
+    # unlocked().
     with pn.io.unlocked():
-        pane.loading = True
-    doc.add_next_tick_callback(lambda: doc.add_timeout_callback(apply, 100))
+        for mapper, stats in registry.values():
+            low, high = display_limits(stats, event.new)
+            mapper.update(low=low, high=high)
 
 
 def load_data_callback(event=None):
@@ -1480,10 +1431,6 @@ def plot_1d_image_callback(event=None):
 
         # Replace spinner with image in one atomic operation
         hv_pane = pn.pane.HoloViews(hv_img, backend="bokeh")
-        frame_height = hv.Store.lookup_options("bokeh", hv_img, "plot").kwargs.get(
-            "frame_height", 500
-        )
-        pane_1d_image.stylesheets = [range_spinner_css(frame_height)]
         pane_1d_image.objects = [
             pn.Row(
                 pn.pane.HTML("Display range:", align="center"), range_1d_image_sel
