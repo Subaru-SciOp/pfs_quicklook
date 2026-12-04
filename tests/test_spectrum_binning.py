@@ -1,6 +1,6 @@
 import numpy as np
 
-from spectrum_binning import bin_spectrum
+from spectrum_binning import bin_spectrum, error_band_patch
 
 FLAGS = 0b1
 
@@ -13,10 +13,14 @@ def _spec(n):
     return wl, flux, var, mask
 
 
-def test_bin_size_one_is_identity():
-    wl, flux, var, mask = _spec(7)
-    out = bin_spectrum(wl, flux, var, mask, 1, FLAGS)
-    assert out[0] is wl and out[1] is flux and out[2] is var
+def test_bin_size_one_keeps_pixels_and_blanks_excluded_ones():
+    wl, flux, var, mask = _spec(5)
+    mask[1] = FLAGS
+    var[3] = np.inf
+    wl_b, flux_b, var_b = bin_spectrum(wl, flux, var, mask, 1, FLAGS)
+    np.testing.assert_array_equal(wl_b, wl)
+    np.testing.assert_array_equal(flux_b, [0.0, np.nan, 4.0, np.nan, 8.0])
+    np.testing.assert_array_equal(var_b, [1.0, np.nan, 1.0, np.nan, 1.0])
 
 
 def test_partial_last_bin_kept():
@@ -68,3 +72,22 @@ def test_wavelength_is_chunk_mean_including_masked():
     mask[0] = FLAGS
     wl_b, _, _ = bin_spectrum(wl, flux, var, mask, 3, FLAGS)
     np.testing.assert_allclose(wl_b, [1.0, 4.0])
+
+
+def test_error_band_leaves_gaps_empty():
+    wl = np.arange(8, dtype=float)
+    flux = np.array([1, 1, 1, np.nan, np.nan, 2, 2, 2], dtype=float)
+    var = np.full(8, 0.25)
+    x, y = error_band_patch(wl, flux, var)
+    breaks = np.flatnonzero(np.isnan(x))
+    assert len(breaks) == 1  # two polygons
+    first, second = x[: breaks[0]], x[breaks[0] + 1 :]
+    assert set(first) == {0.0, 1.0, 2.0}
+    assert set(second) == {5.0, 6.0, 7.0}
+    # lower edge then upper edge: flux -/+ 0.5
+    np.testing.assert_array_equal(y[: breaks[0]], [0.5, 0.5, 0.5, 1.5, 1.5, 1.5])
+
+
+def test_error_band_of_all_nan_spectrum_is_empty():
+    x, y = error_band_patch(np.arange(3.0), np.full(3, np.nan), np.ones(3))
+    assert x.size == 0 and y.size == 0
