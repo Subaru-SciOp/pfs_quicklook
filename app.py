@@ -1658,7 +1658,7 @@ def check_visit_discovery():
 
         # Update widget
         visit_mc.options = discovered_visits
-        visit_mc.placeholder = "Select visit..."
+        visit_mc.placeholder = "Select a visit..."
         visit_mc.disabled = False
 
         # Preserve user's selection if valid
