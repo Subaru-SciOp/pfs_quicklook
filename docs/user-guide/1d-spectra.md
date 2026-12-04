@@ -286,7 +286,7 @@ Faint targets are often too noisy to judge emission or absorption lines at full 
 - The selected bin size is shown in the plot title (e.g. "binned ×5") and in the **Log** tab
 - The initial y-axis range is always computed from the unbinned pixels and is not changed by rebinning; use box zoom to adjust it
 
-**Masking rule**: Pixels flagged `NO_DATA`, `SAT`, `BAD`, or `CR` in the mask, and pixels with a non-finite flux or variance, are excluded from the average. A bin with no usable pixels is left empty, so the line shows a gap there. At bin size 1 the raw pixels are shown as they are, including flagged pixels.
+**Masking rule**: Pixels flagged `NO_DATA`, `SAT`, `BAD`, or `CR` in the mask, and pixels with a non-finite flux or variance, are excluded from the average. A bin with no usable pixels is left empty, so the line and the error band show a gap there. The same rule applies at bin size 1, so the gaps between arms (`NO_DATA`) and flagged pixels are never drawn.
 
 **Bin position**: Each bin is plotted at the mean wavelength of all its pixels. The last bin may contain fewer pixels than the others.
 

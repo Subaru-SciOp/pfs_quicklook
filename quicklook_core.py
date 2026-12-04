@@ -21,7 +21,7 @@ from display_range import (
     display_limits,
 )
 from loguru import logger
-from spectrum_binning import bin_spectrum
+from spectrum_binning import bin_spectrum, error_band_patch
 
 # Configure logger with INFO level
 logger.remove()  # Remove default handler
@@ -1252,7 +1252,7 @@ class FiberTrace:
     line_source : ColumnDataSource
         Source of the flux line (wavelength, flux, fiber_id, obj_id, ob_code)
     band_source : ColumnDataSource
-        Source of the error band (base, lower, upper)
+        Source of the error band polygon (x, y; see ``error_band_patch``)
     """
 
     fiber_id: int
@@ -1293,13 +1293,12 @@ class Spectra1DPlot:
         Parameters
         ----------
         bin_size : int
-            Number of consecutive pixels per bin (1 shows the raw pixels)
+            Number of consecutive pixels per bin (1 keeps every pixel)
         """
         for t in self.traces:
             wav, flx, var = bin_spectrum(
                 t.wavelength, t.flux, t.variance, t.mask, bin_size, self.mask_flags
             )
-            err = var**0.5
             n = len(wav)
             t.line_source.data = dict(
                 wavelength=wav,
@@ -1308,7 +1307,8 @@ class Spectra1DPlot:
                 obj_id=[t.obj_id] * n,
                 ob_code=[t.ob_code] * n,
             )
-            t.band_source.data = dict(base=wav, lower=flx - err, upper=flx + err)
+            band_x, band_y = error_band_patch(wav, flx, var)
+            t.band_source.data = dict(x=band_x, y=band_y)
 
         suffix = f" (binned ×{bin_size})" if bin_size > 1 else ""
         self.figure.title.text = f"1D Spectra - visit={self.visit}{suffix}"
@@ -1412,19 +1412,11 @@ def build_1d_bokeh_figure_single_visit(
         is_muted = i != 0
 
         # ColumnDataSourceを使用してメタデータを含める
+        # Filled by Spectra1DPlot.apply_binning() below
         line_source = ColumnDataSource(
-            data=dict(
-                wavelength=wav,
-                flux=flx,
-                fiber_id=[fid] * len(wav),
-                obj_id=[obj_id] * len(wav),
-                ob_code=[ob_code] * len(wav),
-            )
+            data=dict(wavelength=[], flux=[], fiber_id=[], obj_id=[], ob_code=[])
         )
-        err = var**0.5
-        band_source = ColumnDataSource(
-            data=dict(base=wav, lower=flx - err, upper=flx + err)
-        )
+        band_source = ColumnDataSource(data=dict(x=[], y=[]))
         traces.append(
             FiberTrace(
                 fiber_id=fid,
@@ -1455,15 +1447,16 @@ def build_1d_bokeh_figure_single_visit(
         line.muted = is_muted
         line_renderers.append(line)
 
-        band = p.varea(
-            x="base",
-            y1="lower",
-            y2="upper",
+        band = p.patch(
+            x="x",
+            y="y",
             source=band_source,
             level="underlay",
             fill_alpha=0.25,
             fill_color=color,
+            line_alpha=0,
             muted_fill_alpha=0,
+            muted_line_alpha=0,
         )
         band.muted = is_muted
 
@@ -1502,8 +1495,7 @@ def build_1d_bokeh_figure_single_visit(
     p.y_range.end = ylim[1]
 
     plot = Spectra1DPlot(figure=p, traces=traces, mask_flags=mask_flags, visit=visit)
-    if bin_size > 1:
-        plot.apply_binning(bin_size)
+    plot.apply_binning(bin_size)
     return plot
 
 
