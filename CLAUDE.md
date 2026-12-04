@@ -114,8 +114,7 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
 **UI Features**:
 
 - Toast notifications for warnings, errors, and success messages
-  - Uses Bokeh's `add_next_tick_callback` to prevent race conditions with widget updates
-  - Ensures notifications display for full duration without premature dismissal
+  - `app.py` patches Panel's notification script so that each toast stays for its own duration (see [app.py Helper Functions](#apppy-helper-functions))
 - Automatic tab switching: switches to 2D/1D tab after plot creation
 - Fixed-height status display (60px) to prevent layout shifts
 - Responsive design with min/max width constraints (280-400px sidebar)
@@ -365,12 +364,13 @@ pfs_quicklook/
 **`show_notification_on_next_tick(message, notification_type, duration)`**:
 
 - Schedules notification display with 75ms delay using `add_timeout_callback()`
-- Prevents batching race conditions where multiple notifications triggered simultaneously
-- Without delay: multiple `add_next_tick_callback()` calls execute in same batch → frontend receives all at once → earlier notifications displaced
-- With delay: notifications arrive in separate event loop ticks → frontend can properly stack them
-- 75ms delay balances responsiveness and reliability for notification stacking
-- Common race condition scenario: `load_data_callback` + `check_visit_discovery` both triggering notifications in same cycle
-- Applied to all notifications that occur after widget state changes
+- Applied to notifications that occur after widget state changes
+- PR #76 added the delay on the theory that notifications sent in the same tick displace each other. On Panel 1.11.2 they do not: toasts sent in one tick all stay for their duration, with or without the delay (#79). The helper is unchanged since then
+
+**Notification script patch** (module level, after `pn.extension`):
+
+- Panel 1.5.5 to at least 1.11.2 does not declare the loop variable in `NotificationArea._scripts["notifications"]` (`for (notification of ...)`), so the timers of all toasts share one variable. When any toast expires, the newest toast is dismissed. Before the patch, a 3000 ms warning shown 2.65 s after "Updating visit list..." stayed for 351 ms
+- `app.py` replaces `for (notification of` with `for (const notification of` in these scripts. Once a Panel release declares the variable, the replacement matches nothing and the block can be deleted
 
 #### app.py Callbacks
 

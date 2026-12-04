@@ -8,6 +8,7 @@ import numpy as np
 import panel as pn
 from bokeh.models.widgets.tables import NumberFormatter
 from loguru import logger
+from panel.io.notifications import NotificationArea
 
 from display_range import DEFAULT_DISPLAY_RANGE, DISPLAY_RANGE_MODES, display_limits
 from quicklook_core import (
@@ -29,6 +30,13 @@ from quicklook_core import (
 from version import __version__
 
 pn.extension("tabulator", notifications=True)
+
+# Panel (1.5.5 to at least 1.11.2) does not declare the loop variable of its
+# notification script, so the timer of an older toast dismisses the newest one.
+NotificationArea._scripts = {
+    name: script.replace("for (notification of", "for (const notification of")
+    for name, script in NotificationArea._scripts.items()
+}
 
 # Log application version on module load
 logger.info(f"PFS QuickLook version: {__version__}")
