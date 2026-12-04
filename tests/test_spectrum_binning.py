@@ -135,6 +135,25 @@ def test_nonuniform_grid_keeps_every_pixel_in_order():
     np.testing.assert_array_equal(np.unique(columns), np.arange(wl.size))
 
 
+@pytest.mark.parametrize(
+    "wl",
+    [
+        [0, 10.75, 11.75, 12.75, 23.49],
+        [0, 1, 2, 3.5, 5, 6.3],
+        np.concatenate([np.arange(0, 50, 0.8), 50.2 + np.arange(0, 21.3, 0.3)]),
+    ],
+    ids=["span 23.49 steps", "span 6.3 steps", "two step sizes"],
+)
+def test_span_that_is_not_a_whole_number_of_finest_steps_keeps_every_pixel(wl):
+    wl = np.asarray(wl, dtype=float)
+    columns = uniform_wavelength_columns(wl)
+    grid = _column_wavelengths(wl, columns)
+    np.testing.assert_array_equal(np.unique(columns), np.arange(wl.size))
+    assert grid[1] - grid[0] <= np.diff(wl).min() * (1 + 1e-9)
+    assert grid[0] == wl[0]
+    assert grid[-1] == pytest.approx(wl[-1])
+
+
 def test_nonuniform_grid_picks_nearest_pixel():
     wl = _merged_m_arm_grid()
     columns = uniform_wavelength_columns(wl)
