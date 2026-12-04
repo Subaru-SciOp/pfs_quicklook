@@ -342,6 +342,7 @@ pfs_quicklook/
 - Value vdims (`raw_value`) use `VALUE_AGGREGATOR = "mean"`, lookup vdims (`fiber_id`, `wavelength`) use `LOOKUP_AGGREGATOR = "first"` so they stay real source values
 - The window is first expanded outward to the source pixel edges. When it then has no more detector pixels than frame pixels, the result is the source pixels unchanged (a coordinate slice, no `regrid`)
 - `screen_resolution` wraps it in a `DynamicMap` driven by `RangeXY` and `PlotSize`, so every zoom, pan or resize resamples the full array on the server (measured per 4k image: about 16 ms without the overlay, about 77 ms with it, most of that copying the two lookup vdims out of the stacked array)
+- `refresh_on_doubletap` is a plot hook for every `screen_resolution` view: Bokeh's box zoom undoes the last zoom on a double tap without emitting `RangesUpdate`, so the hook attaches one `CustomJS` per figure that emits it with the restored ranges, and the view is resampled
 
 **`build_1d_bokeh_figure_single_visit(datastore, base_collection, visit, fiber_ids, ylim=None)`**:
 

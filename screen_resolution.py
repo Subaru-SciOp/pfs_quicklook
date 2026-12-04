@@ -10,12 +10,21 @@ import math
 
 import holoviews as hv
 import xarray as xr
+from bokeh.models import CustomJS
 from holoviews.operation.datashader import regrid
 
 VALUE_AGGREGATOR = "mean"
 LOOKUP_AGGREGATOR = "first"
 
 DEFAULT_FRAME_SIZE = 512
+
+# Bokeh's box zoom undoes the last zoom on a double tap without emitting
+# RangesUpdate, the only event the RangeXY stream listens to.
+_DOUBLETAP_JS = """
+const {RangesUpdate} = Bokeh.require("core/bokeh_events")
+const {x_range, y_range} = plot
+plot.trigger_event(new RangesUpdate(x_range.start, x_range.end, y_range.start, y_range.end))
+"""
 
 
 def _regrid(image, aggregator, x_range, y_range, width, height):
@@ -106,3 +115,20 @@ def screen_resolution(image, lookup_vdims=()):
         )
 
     return hv.DynamicMap(view, streams=[ranges, size])
+
+
+def refresh_on_doubletap(plot, element):
+    """Plot hook that resamples a ``screen_resolution`` view after a double tap.
+
+    Parameters
+    ----------
+    plot : holoviews.plotting.bokeh.ElementPlot
+        Plot whose Bokeh figure gets the callback. HoloViews runs hooks on
+        every render, so the callback is attached only once per figure.
+    element : hv.Element
+        Unused; part of the hook signature.
+    """
+    fig = plot.state
+    if any(cb.code == _DOUBLETAP_JS for cb in fig.js_event_callbacks.get("doubletap", [])):
+        return
+    fig.js_on_event("doubletap", CustomJS(args={"plot": fig}, code=_DOUBLETAP_JS))

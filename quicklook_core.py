@@ -21,7 +21,7 @@ from display_range import (
     display_limits,
 )
 from loguru import logger
-from screen_resolution import screen_resolution
+from screen_resolution import refresh_on_doubletap, screen_resolution
 from spectrum_binning import bin_spectrum, error_band_patch
 
 # Configure logger with INFO level
@@ -1097,7 +1097,7 @@ def create_holoviews_from_arrays(
                     ]
 
                 stats = metadata["display_stats"]
-                hooks = (
+                hooks = [refresh_on_doubletap] + (
                     [_color_mapper_hook(on_mapper, f"{arm}{spectrograph}", stats)]
                     if on_mapper is not None
                     else []
