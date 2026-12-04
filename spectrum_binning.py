@@ -111,9 +111,10 @@ def uniform_wavelength_columns(wavelength):
     -----
     The grid counts as uniform when every pixel lies within 1% of a step of
     the straight line from the first to the last wavelength. Otherwise the
-    step is the finest step of the input and each column takes the nearest
-    source pixel. Since no source step is finer than the grid step, every
-    source pixel appears at least once.
+    step is the finest step of the input, or slightly finer when the span is
+    not a whole number of finest steps (the column count is rounded up), and
+    each column takes the nearest source pixel. Since no source step is finer
+    than the grid step, every source pixel appears at least once.
     """
     wavelength = np.asarray(wavelength, dtype=float)
     n = wavelength.size
@@ -122,7 +123,9 @@ def uniform_wavelength_columns(wavelength):
     if np.abs(wavelength - linear).max() <= 0.01 * (lam1 - lam0) / (n - 1):
         return slice(None)
 
-    n_columns = int(round((lam1 - lam0) / np.diff(wavelength).min())) + 1
+    # Round up so the grid step never exceeds the finest source step; the
+    # tolerance absorbs float noise in a ratio that is a whole number.
+    n_columns = int(np.ceil((lam1 - lam0) / np.diff(wavelength).min() - 1e-6)) + 1
     grid = np.linspace(lam0, lam1, n_columns)
     right = np.searchsorted(wavelength, grid).clip(1, n - 1)
     left = right - 1
