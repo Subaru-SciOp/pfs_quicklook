@@ -80,7 +80,6 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
 6. **Options** (Currently commented out)
    - Sky subtraction (checkbox, default: True)
    - DetectorMap overlay (switch, default: True)
-   - Scale selection (zscale/minmax, default: zscale)
    - Widgets exist but are hidden from UI
 
 **Main Panel Tabs**:
@@ -203,9 +202,7 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
   - Each pane is a HoloViews Image with Bokeh backend
 - **Data Processing**:
   - Sky-subtracted 2D spectral images (sky1d subtraction via `subtractSky1d`)
-  - Configurable scaling algorithms:
-    - **zscale** (default): `LuptonAsinhStretch(Q=1) + ZScaleInterval()`
-    - **minmax**: `AsinhStretch(a=1) + MinMaxInterval()`
+  - Client-side display range (linear color mapping, see [Image Scaling Algorithms](#image-scaling-algorithms))
   - HoloViews Image with interactive controls
   - Image reconstruction from 1D spectra using fiberProfiles and detectorMap
 - **Error Handling**:
@@ -254,7 +251,6 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
    - Widgets still functional via default values:
      - Sky subtraction: True
      - DetectorMap overlay: False
-     - Scale: zscale
    - Can be uncommented to expose in UI
 
 4. **Multi-visit Stacking**:
@@ -270,6 +266,7 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
 pfs_quicklook/
 ├── app.py                          # Main Panel web application (1,312 lines)
 ├── quicklook_core.py               # Core spectral processing functions (1,486 lines)
+├── display_range.py                # Display-range stats and limits (numpy + astropy only, no LSST stack)
 ├── launch_app.bash                 # Environment setup and launch script
 ├── requirements.txt                # Python dependencies (Panel, etc.)
 ├── scripts/
@@ -326,11 +323,17 @@ pfs_quicklook/
   - `fiber_to_obcode`: dict mapping fiber IDs to OB codes
 - Returns: `(pfsConfig, obcode_to_fibers, fiber_to_obcode)`
 
-**`build_2d_arrays_multi_arm(datastore, base_collection, visit, spectrograph, subtract_sky, overlay, fiber_ids, scale_algo)`**:
+**`build_2d_arrays_multi_spectrograph(datastore, base_collection, visit, spectrographs, arms, subtract_sky, enable_detmap_overlay, fiber_ids, n_jobs, pfsConfig_preloaded)`**:
 
-- Creates 2D spectral images for multiple arms in parallel
-- Uses joblib Parallel for multi-core processing
-- Returns: List of (arm, transformed_array, metadata, error) tuples
+- Builds raw 2D images for every (spectrograph, arm) pair with one joblib Parallel call
+- Each worker also computes `metadata["display_stats"]` (`DisplayStats`) from the raw array
+- Returns: dict spectrograph -> list of (arm, raw_float32_array, metadata, error) tuples
+
+**`create_holoviews_from_arrays(array_results, spectrograph, range_mode, on_mapper=None)`**:
+
+- Creates one `hv.Image` per arm with a single `raw_value` vdim (plus `fiber_id`, `wavelength` with the overlay)
+- `clim` comes from `display_limits(stats, range_mode)`
+- A plot hook calls `on_mapper(f"{arm}{spectrograph}", color_mapper, stats)` so the app can change the limits later
 
 **`build_1d_bokeh_figure_single_visit(datastore, base_collection, visit, fiber_ids, ylim=None)`**:
 
@@ -338,9 +341,10 @@ pfs_quicklook/
 - Automatically calculates y-axis range using percentile-based method (0.5th-99.5th percentile) if ylim is None
 - Returns: Bokeh figure object
 
-**`build_1d_spectra_as_image(datastore, base_collection, visit, fiber_ids, scale_algo)`**:
+**`build_1d_spectra_as_image(datastore, base_collection, visit, fiber_ids, range_mode, on_mapper=None)`**:
 
 - Creates 2D image representation of 1D spectra (each row = one fiber)
+- vdims `flux` and `fiberId` as float32; `clim` and `on_mapper("1d_image", ...)` work as in 2D
 - Returns: HoloViews Image object
 
 #### app.py Helper Functions
@@ -1209,12 +1213,13 @@ Valid fiber IDs: 1-2604
 
 ### Image Scaling Algorithms
 
-- **zscale** (default): `LuptonAsinhStretch(Q=1) + ZScaleInterval()`
-  - Automatic scaling based on image statistics
-  - Good for typical spectral images
-- **minmax**: `AsinhStretch(a=1) + MinMaxInterval()`
-  - Uses full dynamic range of image
-  - Useful for faint features
+2D images and the 1D Image tab share one display-range mechanism ([display_range.py](display_range.py)):
+
+- Images are sent to the browser as raw float32 values, with a linear color mapper.
+- `compute_display_stats()` (run in the joblib worker for 2D) gives median, sigma (astropy `mad_std`, i.e. 1.4826 × MAD), zscale limits, and finite min/max, using a ~1 Mpix strided subsample for the robust statistics and the full array for min/max.
+- Modes (`DISPLAY_RANGE_MODES`): `median ± 1σ/2σ/3σ/5σ` (default `median ± 3σ`), `zscale` (astropy `ZScaleInterval`), `minmax`.
+- `display_limits(stats, mode)` maps a mode to `(low, high)`.
+- The app keeps `state["color_mappers"] = {"2d": {}, "1d_image": {}}`, each `{key: (LinearColorMapper, DisplayStats)}`, filled by an `on_mapper` plot hook. The `range_2d_sel` / `range_1d_image_sel` watchers call `mapper.update(low=, high=)` inside `pn.io.unlocked()` (required because watchers run in a worker thread with `--num-threads`). Only ~600 bytes are sent, no image data.
 
 ### Bokeh Figure Configuration
 

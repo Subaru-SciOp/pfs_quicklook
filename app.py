@@ -4,11 +4,13 @@
 import threading
 import time
 
+import holoviews as hv
 import numpy as np
 import panel as pn
 from bokeh.models.widgets.tables import NumberFormatter
 from loguru import logger
 
+from display_range import DEFAULT_DISPLAY_RANGE, DISPLAY_RANGE_MODES, display_limits
 from quicklook_core import (
     ARM_NAMES,
     BASE_COLLECTION,
@@ -61,6 +63,8 @@ def get_session_state():
             },
             "programmatic_update": False,
             "plot_1d": None,
+            # {group: {image_key: (LinearColorMapper, DisplayStats)}}
+            "color_mappers": {"2d": {}, "1d_image": {}},
             "visit_discovery": {"status": None, "result": None, "error": None},
             "visit_cache": {},  # {visit_id: obsdate_utc} - caches validated visits
             "butler_cache": {},  # {(datastore, collection, visit): Butler} - caches Butler instances
@@ -293,9 +297,6 @@ detmap_overlay_switch = pn.widgets.Switch(
     sizing_mode="stretch_width",
     align=("start", "center"),  # Horizontal: left, Vertical: center
 )
-scale_sel = pn.widgets.Select(
-    name="Scale", options=["zscale", "minmax"], value="zscale"
-)
 
 btn_load_data = pn.widgets.Button(name="Load Visit", button_type="primary")
 btn_plot_2d = pn.widgets.Button(
@@ -364,7 +365,59 @@ bin_1d_sel = pn.widgets.RadioButtonGroup(
     button_style="outline",
     align="center",
 )
+range_2d_sel = pn.widgets.RadioButtonGroup(
+    name="Display range",
+    options=DISPLAY_RANGE_MODES,
+    value=DEFAULT_DISPLAY_RANGE,
+    button_type="primary",
+    button_style="outline",
+    align="center",
+)
+range_1d_image_sel = pn.widgets.RadioButtonGroup(
+    name="Display range",
+    options=DISPLAY_RANGE_MODES,
+    value=DEFAULT_DISPLAY_RANGE,
+    button_type="primary",
+    button_style="outline",
+    align="center",
+)
 pane_1d_image = pn.Column(sizing_mode="scale_width")
+RANGE_PANES = {"2d": pane_2d, "1d_image": pane_1d_image}
+
+
+def range_spinner_css(frame_height=500):
+    """Place the display-range spinner at the center of the 1D image frame.
+
+    Panel centers a small gray spinner on the whole pane, which puts it off
+    the images (or off screen for the wide 2D layout) and makes it hard to
+    see on an image. The 1D image frame is 1000 px wide and starts 90 px
+    from the pane's left edge and 79 px from its top. The 2D pane uses the
+    same spot so the spinner does not move between the tabs. The size
+    matches the 100 px spinner shown while plots are created.
+
+    Panel's spinner is an SVG mask animated with SMIL, which runs on the
+    browser's main thread and freezes while the browser recolors the
+    images. A CSS ring rotated by a transform animation runs on the
+    compositor instead, so it keeps turning.
+    """
+    top = 79 + frame_height // 2
+    return (
+        "@keyframes range-spin {"
+        " from { transform: translate(-50%, -50%) rotate(0deg); }"
+        " to { transform: translate(-50%, -50%) rotate(360deg); } }"
+        ":host(.pn-loading):before {"
+        f" top: {top}px !important; left: 590px !important;"
+        " width: 100px !important; height: 100px !important;"
+        " box-sizing: border-box;"
+        " -webkit-mask-image: none !important; mask-image: none !important;"
+        " background: none !important;"
+        " border: 10px solid var(--panel-primary-color, #0072b5);"
+        " border-right-color: transparent; border-radius: 50%;"
+        " animation: range-spin 1s linear infinite; }"
+    )
+
+
+pane_2d.stylesheets = [range_spinner_css()]
 log_md = pn.pane.Markdown("**Ready.**")
 
 
@@ -444,6 +497,54 @@ def hide_loading_spinner():
 
 
 # --- Callbacks ---
+def clear_color_mappers(group=None):
+    """Forget registered color mappers of ``group`` (all groups if None)."""
+    registries = get_session_state()["color_mappers"]
+    for name in [group] if group else list(registries):
+        registries[name].clear()
+
+
+def make_mapper_registrar(group):
+    """Return an ``on_mapper`` callback that stores mappers in ``group``'s registry.
+
+    The registry is replaced in place so a re-render overwrites its entry
+    instead of appending a new one.
+    """
+    registry = get_session_state()["color_mappers"][group]
+
+    def on_mapper(key, mapper, stats):
+        registry[key] = (mapper, stats)
+
+    return on_mapper
+
+
+def apply_display_range(group, event):
+    """Apply the selected display range to every registered image of ``group``.
+
+    Only the color mapper limits change (about 600 bytes), so the image data
+    is not resent. The browser then recolors every visible 4k image, which
+    takes seconds, so the pane shows its loading spinner meanwhile. The
+    limits are sent 100 ms after the spinner so the browser can draw the
+    spinner before it starts recoloring.
+    """
+    mode = event.new
+    pane = RANGE_PANES[group]
+    registry = get_session_state()["color_mappers"][group]
+    doc = pn.state.curdoc
+
+    def apply():
+        for mapper, stats in registry.values():
+            low, high = display_limits(stats, mode)
+            mapper.update(low=low, high=high)
+        pane.loading = False
+
+    # Watchers run in a worker thread under --num-threads: model writes need
+    # unlocked(), and only add_next_tick_callback is safe to call from here.
+    with pn.io.unlocked():
+        pane.loading = True
+    doc.add_next_tick_callback(lambda: doc.add_timeout_callback(apply, 100))
+
+
 def load_data_callback(event=None):
     """Load visit data and update OB Code options
 
@@ -479,6 +580,7 @@ def load_data_callback(event=None):
     pane_1d.objects = []
     pane_1d_image.objects = []
     get_session_state()["plot_1d"] = None
+    clear_color_mappers()
 
     try:
         status_text.object = f"**Loading visit {visit}...**"
@@ -973,7 +1075,7 @@ def plot_2d_callback(event=None):
 
     subtract_sky = subtract_sky_chk.value
     enable_detmap_overlay = detmap_overlay_switch.value
-    scale_algo = scale_sel.value
+    range_mode = range_2d_sel.value
 
     try:
         # Show loading spinner in 2D tab
@@ -991,6 +1093,8 @@ def plot_2d_callback(event=None):
             f"Building arrays for {len(spectros)} spectrographs × {len(all_arms)} arms with unified parallelism"
         )
         spectrograph_panels = {}
+        clear_color_mappers("2d")
+        on_mapper = make_mapper_registrar("2d")
 
         try:
             array_results_by_spec = build_2d_arrays_multi_spectrograph(
@@ -1002,7 +1106,6 @@ def plot_2d_callback(event=None):
                 subtract_sky=subtract_sky,
                 enable_detmap_overlay=enable_detmap_overlay,
                 fiber_ids=fibers if enable_detmap_overlay else None,
-                scale_algo=scale_algo,
                 n_jobs=16,
                 pfsConfig_preloaded=pfs_config_shared,
             )
@@ -1016,7 +1119,9 @@ def plot_2d_callback(event=None):
             array_results = array_results_by_spec.get(spectro, [])
             if array_results is not None:
                 try:
-                    arm_results = create_holoviews_from_arrays(array_results, spectro)
+                    arm_results = create_holoviews_from_arrays(
+                        array_results, spectro, range_mode, on_mapper
+                    )
                     error = None
                 except Exception as e:
                     logger.error(
@@ -1163,7 +1268,10 @@ def plot_2d_callback(event=None):
 
         # Replace loading spinner with new tabs in one atomic operation
         new_tabs = pn.Tabs(*tab_items)
-        pane_2d.objects = [new_tabs]
+        pane_2d.objects = [
+            pn.Row(pn.pane.HTML("Display range:", align="center"), range_2d_sel),
+            new_tabs,
+        ]
 
         tabs.active = 1  # Switch to 2D tab
         status_text.object = f"**2D plot created for visit {visit}**"
@@ -1177,7 +1285,7 @@ def plot_2d_callback(event=None):
 - visit: {visit}
 - spectrographs: {', '.join([f'SM{s}' for s in sorted(spectros)])}
 - fibers: {fiber_info}
-- subtract_sky: {subtract_sky}, detmap_overlay: {enable_detmap_overlay}, scale: {scale_algo}
+- subtract_sky: {subtract_sky}, detmap_overlay: {enable_detmap_overlay}, display range: {range_mode}
 """
     except Exception as e:
         error_pane = pn.pane.Markdown(f"**Error:** {e}")
@@ -1334,7 +1442,7 @@ def plot_1d_image_callback(event=None):
 
     visit = state["visit_data"]["visit"]
     fibers = fibers_mc.value if fibers_mc.value else None
-    scale_algo = scale_sel.value
+    range_mode = range_1d_image_sel.value
 
     try:
         # Show loading spinner in 1D Image tab
@@ -1347,17 +1455,28 @@ def plot_1d_image_callback(event=None):
         datastore, base_collection, _, _ = get_config()
 
         # Build 1D spectra as 2D image
+        clear_color_mappers("1d_image")
         hv_img = build_1d_spectra_as_image(
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
             fiber_ids=fibers,
-            scale_algo=scale_algo,
+            range_mode=range_mode,
+            on_mapper=make_mapper_registrar("1d_image"),
         )
 
         # Replace spinner with image in one atomic operation
         hv_pane = pn.pane.HoloViews(hv_img, backend="bokeh")
-        pane_1d_image.objects = [hv_pane]
+        frame_height = hv.Store.lookup_options("bokeh", hv_img, "plot").kwargs.get(
+            "frame_height", 500
+        )
+        pane_1d_image.stylesheets = [range_spinner_css(frame_height)]
+        pane_1d_image.objects = [
+            pn.Row(
+                pn.pane.HTML("Display range:", align="center"), range_1d_image_sel
+            ),
+            hv_pane,
+        ]
         status_text.object = f"**1D spectra image created for visit {visit}**"
         pn.state.notifications.success("1D spectra image created", duration=2000)
 
@@ -1365,7 +1484,7 @@ def plot_1d_image_callback(event=None):
         log_md.object = f"""**1D spectra image created**
 - visit: {visit}
 - fibers: {fiber_info}
-- scale: {scale_algo}
+- display range: {range_mode}
 """
     except Exception as e:
         error_pane = pn.pane.Markdown(f"**Error:** {e}")
@@ -1406,6 +1525,7 @@ def reset_app(event=None):
     pane_1d.objects = []
     pane_1d_image.objects = []
     get_session_state()["plot_1d"] = None
+    clear_color_mappers()
     log_md.object = "**Reset.**"
     status_text.object = "**Ready**"
 
@@ -1731,6 +1851,10 @@ btn_clear_selection.on_click(clear_selection_callback)
 obcode_mc.param.watch(on_obcode_change, "value")
 fibers_mc.param.watch(on_fiber_change, "value")
 bin_1d_sel.param.watch(on_bin_1d_change, "value")
+range_2d_sel.param.watch(lambda event: apply_display_range("2d", event), "value")
+range_1d_image_sel.param.watch(
+    lambda event: apply_display_range("1d_image", event), "value"
+)
 
 
 # --- Layout ---

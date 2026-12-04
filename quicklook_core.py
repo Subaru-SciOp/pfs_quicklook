@@ -10,17 +10,16 @@ from datetime import datetime, timezone
 import holoviews as hv
 import numpy as np
 import pandas as pd
-from astropy.visualization import (
-    AsinhStretch,
-    LuptonAsinhStretch,
-    MinMaxInterval,
-    ZScaleInterval,
-)
 from bokeh.models import ColumnDataSource, HoverTool, Legend, LegendItem
 from bokeh.palettes import Category10_10
 from bokeh.plotting import figure as bokeh_figure
 from dotenv import load_dotenv
 from joblib import Parallel, delayed
+from display_range import (
+    DEFAULT_DISPLAY_RANGE,
+    compute_display_stats,
+    display_limits,
+)
 from loguru import logger
 from spectrum_binning import bin_spectrum
 
@@ -164,26 +163,6 @@ def make_data_id(visit: int, spectrograph: int, arm: str):
         Butler dataId with keys: visit, spectrograph, arm
     """
     return dict(visit=visit, spectrograph=spectrograph, arm=arm)
-
-
-def get_transform(scale_algo: str):
-    """Get astropy transform based on scaling algorithm
-
-    Parameters
-    ----------
-    scale_algo : str
-        Scaling algorithm: 'zscale' or 'minmax'
-
-    Returns
-    -------
-    astropy transform
-        Combined stretch and interval transform
-    """
-    return (
-        LuptonAsinhStretch(Q=1) + ZScaleInterval()
-        if scale_algo == "zscale"
-        else AsinhStretch(a=1) + MinMaxInterval()
-    )
 
 
 def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
@@ -786,10 +765,9 @@ def _build_single_2d_array(
     subtract_sky: bool = True,
     enable_detmap_overlay: bool = False,
     fiber_ids=None,
-    scale_algo: str = "zscale",
     pfsConfig_preloaded=None,
 ):
-    """Build transformed numpy array for a single arm/spectrograph combination
+    """Build raw numpy array for a single arm/spectrograph combination
 
     Helper function for parallel processing. Returns only pickle-able objects
     (numpy arrays, not HoloViews objects).
@@ -812,8 +790,6 @@ def _build_single_2d_array(
         Whether to enable detector map overlay (fiber ID and wavelength mapping). Default is False.
     fiber_ids : list of int, optional
         Fiber IDs for overlay (currently unused). Default is None.
-    scale_algo : str, optional
-        Scaling algorithm ('zscale' or 'minmax'). Default is 'zscale'.
     pfsConfig_preloaded : pfs.datamodel.PfsConfig, optional
         Pre-loaded pfsConfig object to avoid redundant Butler.get() calls.
         If provided, skips loading pfsConfig from Butler (saves ~0.177s per arm).
@@ -823,10 +799,10 @@ def _build_single_2d_array(
     -------
     arm : str
         Arm name
-    transformed_array : numpy.ndarray or None
-        Transformed 2D array, or None on error
+    array : numpy.ndarray or None
+        Raw float32 2D array, or None on error
     metadata_dict : dict
-        Metadata with width, height, bounds
+        Metadata with width, height, display_stats (DisplayStats), maps
     error_msg : str or None
         Error message if failed, None on success
     """
@@ -873,18 +849,12 @@ def _build_single_2d_array(
         # Get numpy array with compact dtype
         image_array = exp.image.array.astype(np.float32)
 
-        # Apply astropy transform and keep float32
-        transform = get_transform(scale_algo)
-        transformed_array = transform(image_array).astype(np.float32)
+        # Display-range statistics are computed here, in the worker
+        display_stats = compute_display_stats(image_array)
 
+        height, width = image_array.shape
         logger.info(
-            f"Arm {arm}, SM{spectrograph}: Transformed array range: [{transformed_array.min()}, {transformed_array.max()}]"
-        )
-
-        # Store metadata for HoloViews creation later
-        height, width = transformed_array.shape
-        logger.info(
-            f"Arm {arm}, SM{spectrograph}: Array shape = {transformed_array.shape} -> height={height}, width={width}"
+            f"Arm {arm}, SM{spectrograph}: Array shape = {image_array.shape} -> height={height}, width={width}"
         )
 
         # Create fiber ID and wavelength maps from detectorMap
@@ -902,12 +872,12 @@ def _build_single_2d_array(
             "width": width,
             "height": height,
             "spectrograph": spectrograph,
-            "raw_array": image_array,  # Store original raw array for hover tooltips
+            "display_stats": display_stats,
             "fiber_id_map": fiber_id_map,  # Store fiber ID map for hover tooltips
             "wavelength_map": wavelength_map,  # Store wavelength map for hover tooltips
         }
 
-        return (arm, transformed_array, metadata, None)
+        return (arm, image_array, metadata, None)
 
     except Exception as e:
         error_msg = str(e)
@@ -932,7 +902,6 @@ def _run_arm_jobs(
     subtract_sky: bool,
     enable_detmap_overlay: bool,
     fiber_ids,
-    scale_algo: str,
     n_jobs: int,
     pfsConfig_preloaded=None,
 ):
@@ -961,7 +930,6 @@ def _run_arm_jobs(
             subtract_sky,
             enable_detmap_overlay,
             fiber_ids,
-            scale_algo,
             pfsConfig_preloaded,
         )
         return spectrograph, arm_name, array, metadata, err
@@ -986,7 +954,6 @@ def build_2d_arrays_multi_spectrograph(
     subtract_sky: bool = True,
     enable_detmap_overlay: bool = False,
     fiber_ids=None,
-    scale_algo: str = "zscale",
     n_jobs: int = 16,
     pfsConfig_preloaded=None,
 ):
@@ -1006,7 +973,6 @@ def build_2d_arrays_multi_spectrograph(
         subtract_sky,
         enable_detmap_overlay,
         fiber_ids,
-        scale_algo,
         n_jobs,
         pfsConfig_preloaded,
     )
@@ -1019,53 +985,37 @@ def build_2d_arrays_multi_spectrograph(
     return grouped
 
 
-def build_2d_arrays_multi_arm(
-    datastore: str,
-    base_collection: str,
-    visit: int,
-    spectrograph: int,
-    arms: list,
-    subtract_sky: bool = True,
-    enable_detmap_overlay: bool = False,
-    fiber_ids=None,
-    scale_algo: str = "zscale",
-    n_jobs: int = 16,
-    pfsConfig_preloaded=None,
-    butler_cache=None,
+def _color_mapper_hook(on_mapper, key, stats):
+    """Build a HoloViews plot hook that hands the Bokeh color mapper to on_mapper."""
+
+    def hook(plot, element):
+        on_mapper(key, plot.handles["color_mapper"], stats)
+
+    return hook
+
+
+def create_holoviews_from_arrays(
+    array_results, spectrograph, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None
 ):
-    """Backward-compatible wrapper that reuses unified parallel execution."""
-
-    grouped = build_2d_arrays_multi_spectrograph(
-        datastore,
-        base_collection,
-        visit,
-        [spectrograph],
-        arms,
-        subtract_sky,
-        enable_detmap_overlay,
-        fiber_ids,
-        scale_algo,
-        n_jobs,
-        pfsConfig_preloaded,
-        butler_cache,
-    )
-    entries = grouped.get(spectrograph, [])
-    arm_order = {arm: idx for idx, arm in enumerate(arms)}
-    entries.sort(key=lambda item: arm_order.get(item[0], float("inf")))
-    return entries
-
-
-def create_holoviews_from_arrays(array_results, spectrograph):
     """
     Create HoloViews images from numpy arrays.
     Must be called in main thread (HoloViews objects are not pickle-able).
 
+    The image carries raw values only. The color limits come from the
+    display statistics and ``range_mode``, so the range can later be changed
+    on the client by updating the Bokeh color mapper.
+
     Parameters
     ----------
     array_results : list
-        List of (arm, transformed_array, metadata, error_msg) tuples
+        List of (arm, image_data, metadata, error_msg) tuples
     spectrograph : int
         Spectrograph number
+    range_mode : str, optional
+        Initial display range mode (see ``display_range.DISPLAY_RANGE_MODES``)
+    on_mapper : callable, optional
+        Called as ``on_mapper(key, color_mapper, stats)`` when the plot is
+        rendered, with ``key = f"{arm}{spectrograph}"``.
 
     Returns
     -------
@@ -1076,24 +1026,13 @@ def create_holoviews_from_arrays(array_results, spectrograph):
 
     # Create HoloViews objects in main thread (not pickle-able, can't be parallelized)
     hv_results = []
-    for arm, transformed_array, metadata, error_msg in array_results:
-        if transformed_array is not None and metadata is not None and error_msg is None:
+    for arm, image_data, metadata, error_msg in array_results:
+        if image_data is not None and metadata is not None and error_msg is None:
             try:
-                # Create HoloViews Image
                 height, width = metadata["height"], metadata["width"]
 
-                # Debug: Log actual image dimensions
-                logger.info(
-                    f"Image dimensions for {arm}: array shape={transformed_array.shape}, width={width}, height={height}"
-                )
-
-                # Flip arrays vertically so (0,0) is at lower-left corner (astronomical convention)
-                # HoloViews by default has (0,0) at upper-left, so we flip the arrays
-                flipped_array = np.flipud(transformed_array)
-
-                # Also flip the raw array for hover tooltips
-                raw_array = metadata.get("raw_array")
-                flipped_raw = np.flipud(raw_array)
+                # Flip vertically so (0,0) is at lower-left corner (astronomical convention)
+                flipped_raw = np.flipud(image_data).astype(np.float32, copy=False)
 
                 # Check if detector map overlay is enabled
                 fiber_id_map = metadata.get("fiber_id_map")
@@ -1101,40 +1040,20 @@ def create_holoviews_from_arrays(array_results, spectrograph):
                 detmap_enabled = fiber_id_map is not None and wavelength_map is not None
 
                 if detmap_enabled:
-                    # Flip the fiber ID and wavelength maps
-                    flipped_fiber_id = np.flipud(fiber_id_map)
-                    flipped_wavelength = np.flipud(wavelength_map)
-
-                    # Stack arrays for multiple vdims: [scaled for display, raw for hover, fiber ID, wavelength]
                     combined_data = np.stack(
                         [
-                            flipped_array.astype(np.float32, copy=False),
-                            flipped_raw.astype(np.float32, copy=False),
-                            flipped_fiber_id.astype(np.float32, copy=False),
-                            flipped_wavelength.astype(np.float32, copy=False),
+                            flipped_raw,
+                            np.flipud(fiber_id_map).astype(np.float32, copy=False),
+                            np.flipud(wavelength_map).astype(np.float32, copy=False),
                         ],
                         axis=-1,
                     )
-                    vdims_list = [
-                        "intensity",
-                        "raw_value",
-                        "fiber_id",
-                        "wavelength",
-                    ]
+                    vdims_list = ["raw_value", "fiber_id", "wavelength"]
                 else:
-                    # Stack arrays for basic vdims only: [scaled for display, raw for hover]
-                    combined_data = np.stack(
-                        [
-                            flipped_array.astype(np.float32, copy=False),
-                            flipped_raw.astype(np.float32, copy=False),
-                        ],
-                        axis=-1,
-                    )
-                    vdims_list = ["intensity", "raw_value"]
+                    combined_data = flipped_raw
+                    vdims_list = ["raw_value"]
 
                 # Set bounds: (left, bottom, right, top)
-                # With flipped array, (0,0) will be at lower-left
-                # IMPORTANT: bounds should match the actual data dimensions
                 img = hv.Image(
                     combined_data,
                     bounds=(0, 0, width, height),
@@ -1142,13 +1061,7 @@ def create_holoviews_from_arrays(array_results, spectrograph):
                     vdims=vdims_list,
                 )
 
-                # Astropy transform already applied, use full range (0-100%) with linear scaling
-                vmin = transformed_array.min()
-                vmax = transformed_array.max()
-
-                # Configure display options to match matplotlib appearance
                 # Note: Using Image directly without rasterize for proper hover functionality
-                # Calculate aspect ratio and plot dimensions
                 BASE_SIZE = 512
                 aspect_ratio = width / height
                 plot_width, plot_height = (
@@ -1176,10 +1089,18 @@ def create_holoviews_from_arrays(array_results, spectrograph):
                         ("Raw Value", "@raw_value{0.2f}"),
                     ]
 
+                stats = metadata["display_stats"]
+                hooks = (
+                    [_color_mapper_hook(on_mapper, f"{arm}{spectrograph}", stats)]
+                    if on_mapper is not None
+                    else []
+                )
+
                 img.opts(
                     cmap="cividis",
-                    clim=(vmin, vmax),  # Linear scaling of full range
-                    colorbar=False,  # Hide colorbar (scaled values not meaningful for users)
+                    clim=display_limits(stats, range_mode),
+                    colorbar=False,
+                    hooks=hooks,
                     tools=[
                         "box_zoom",
                         "wheel_zoom",
@@ -1217,54 +1138,6 @@ def create_holoviews_from_arrays(array_results, spectrograph):
             hv_results.append((arm, None, error_msg))
 
     logger.info(f"HoloViews images created for spectrograph {spectrograph}")
-    return hv_results
-
-
-def build_2d_figure_multi_arm(
-    datastore: str,
-    base_collection: str,
-    visit: int,
-    spectrograph: int,
-    arms: list,
-    subtract_sky: bool = True,
-    overlay: bool = False,
-    fiber_ids=None,
-    scale_algo: str = "zscale",
-    n_jobs: int = 16,
-):
-    """
-    Build HoloViews images with multiple arms (b, r, n, m) for a single spectrograph.
-    This is a convenience wrapper that combines array building and HoloViews creation.
-
-    Parameters
-    ----------
-    arms : list of str
-        List of arms to display, e.g., ['b', 'r', 'n'] or ['b', 'm', 'n']
-    n_jobs : int, optional
-        Number of parallel jobs. Default is 16 to match the maximum number of arm tasks.
-
-    Returns
-    -------
-    list of tuples
-        List of (arm, hv.Image, error_msg) tuples, one per arm
-    """
-    # Build arrays in parallel
-    array_results = build_2d_arrays_multi_arm(
-        datastore,
-        base_collection,
-        visit,
-        spectrograph,
-        arms,
-        subtract_sky,
-        overlay,
-        fiber_ids,
-        scale_algo,
-        n_jobs,
-    )
-
-    # Create HoloViews objects in main thread
-    hv_results = create_holoviews_from_arrays(array_results, spectrograph)
-
     return hv_results
 
 
@@ -1640,7 +1513,8 @@ def build_1d_spectra_as_image(
     base_collection: str,
     visit: int,
     fiber_ids=None,
-    scale_algo: str = "zscale",
+    range_mode: str = DEFAULT_DISPLAY_RANGE,
+    on_mapper=None,
 ):
     """
     Create a 2D image representation of all 1D spectra (similar to showAllSpectraAsImage).
@@ -1655,8 +1529,11 @@ def build_1d_spectra_as_image(
         Visit number
     fiber_ids : list of int, optional
         Fiber IDs to display. If None, displays all fibers in pfsMerged.
-    scale_algo : str, optional
-        Scaling algorithm: 'zscale' (default) or 'minmax'
+    range_mode : str, optional
+        Initial display range mode (see ``display_range.DISPLAY_RANGE_MODES``)
+    on_mapper : callable, optional
+        Called as ``on_mapper("1d_image", color_mapper, stats)`` when the plot
+        is rendered, so the range can be changed later without re-rendering.
 
     Returns
     -------
@@ -1719,35 +1596,20 @@ def build_1d_spectra_as_image(
             f"Pixel sizes: wavelength_step={wavelength_step:.3f} nm, fiberId_step={fid_step}"
         )
 
-        # Apply scaling transformation - exactly like existing 2D code
-        flux_array_float = flux_array.astype(np.float64)
-        transform = get_transform(scale_algo)
-        transformed_array = transform(flux_array_float)
+        flux_float = flux_array.astype(np.float32)
+        stats = compute_display_stats(flux_float)
 
-        logger.info(
-            f"Transformed array range: [{transformed_array.min():.4f}, {transformed_array.max():.4f}]"
-        )
+        # Flip array vertically so row 0 is at the bottom, like the 2D images
+        flipped_flux = np.flipud(flux_float)
 
-        # Flip array vertically - exactly like existing 2D code
-        flipped_array = np.flipud(transformed_array)
-
-        # Also flip the original flux array for hover display
-        flipped_flux = np.flipud(flux_array_float)
-
-        # Create fiberId lookup array for hover tool
-        # Create a 2D array where each row contains the fiberId for that row
-        # This allows hover to show fiberId
-        flipped_fiber_ids = np.flipud(fiber_id_array)  # Match the flipped flux array
-
-        # Tile fiberId array to match wavelength dimension
+        # fiberId lookup array for the hover tool: each row holds its fiberId
+        flipped_fiber_ids = np.flipud(fiber_id_array)
         fiber_id_2d = np.tile(flipped_fiber_ids[:, np.newaxis], (1, n_wavelength))
 
-        # Stack flipped_array, flipped_flux, and fiber_id_2d along a new axis for multiple vdims
-        # HoloViews Image can have multiple value dimensions
-        # - intensity: transformed (scaled) values for display
-        # - flux: original flux values for hover tooltip
-        # - fiberId: fiber ID for hover tooltip
-        combined_data = np.stack([flipped_array, flipped_flux, fiber_id_2d], axis=-1)
+        # Stack flux and fiberId along a new axis for multiple vdims
+        combined_data = np.stack(
+            [flipped_flux, fiber_id_2d.astype(np.float32)], axis=-1
+        )
 
         # Create HoloViews Image with wavelength and fiber index coordinates
         # bounds = (left, bottom, right, top) in data coordinates
@@ -1764,7 +1626,7 @@ def build_1d_spectra_as_image(
                 n_fibers - 0.5,  # Fiber index ends at n-1
             ),
             kdims=["wavelength", "fiber_index"],
-            vdims=["intensity", "flux", "fiberId"],  # Three value dimensions
+            vdims=["flux", "fiberId"],
         )
 
         # Calculate plot dimensions
@@ -1775,9 +1637,11 @@ def build_1d_spectra_as_image(
             f"Created image: {n_fibers} fibers × {n_wavelength} wavelengths, plot size {plot_width}x{plot_height}"
         )
 
-        # Get vmin/vmax for color scaling
-        vmin = transformed_array.min()
-        vmax = transformed_array.max()
+        hooks = (
+            [_color_mapper_hook(on_mapper, "1d_image", stats)]
+            if on_mapper is not None
+            else []
+        )
 
         # Apply options with hover_tooltips
         # NOTE: data_aspect=1.0 causes rendering issues with large non-square arrays
@@ -1785,8 +1649,9 @@ def build_1d_spectra_as_image(
         # For 1D spectra image (2604×11501 landscape), it prevents rendering
         img.opts(
             cmap="cividis",
-            clim=(vmin, vmax),
-            colorbar=False,  # Colorbar removed - scaled values not meaningful
+            clim=display_limits(stats, range_mode),
+            colorbar=False,
+            hooks=hooks,
             tools=[
                 "hover",
                 "box_zoom",
