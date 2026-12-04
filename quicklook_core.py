@@ -1538,8 +1538,11 @@ def build_1d_spectra_as_image(
 
     Returns
     -------
-    hv.Image
-        HoloViews Image object with 2D representation of spectra
+    hv.DynamicMap or hv.Image
+        DynamicMap that resamples the full-resolution image to the visible window
+        and frame size (``screen_resolution``). Zoomed out, ``flux`` is the mean
+        of the pixels under a screen pixel and ``fiberId`` is that of one real
+        fiber in the block. An ``hv.Image`` placeholder is returned on error.
     """
     try:
         b = get_butler(datastore, base_collection, visit)
@@ -1644,46 +1647,50 @@ def build_1d_spectra_as_image(
             else []
         )
 
+        view = screen_resolution(img, lookup_vdims=("fiberId",))
+
         # Apply options with hover_tooltips
         # NOTE: data_aspect=1.0 causes rendering issues with large non-square arrays
         # For 2D detector images (4k×4k square), data_aspect=1.0 works fine
         # For 1D spectra image (2604×11501 landscape), it prevents rendering
-        img.opts(
-            cmap="cividis",
-            clim=display_limits(stats, range_mode),
-            colorbar=False,
-            hooks=hooks,
-            tools=[
-                "hover",
-                "box_zoom",
-                "wheel_zoom",
-                "pan",
-                "undo",
-                "redo",
-                "reset",
-                "save",
-            ],
-            active_tools=["box_zoom"],
-            default_tools=[],
-            frame_width=plot_width,
-            frame_height=plot_height,
-            # data_aspect removed - causes white screen with large landscape arrays
-            xlabel="Wavelength (nm)",
-            ylabel="Fiber Index",  # 0-based index, not fiberId (has gaps)
-            title=f"1D Spectra as Image - Visit {visit} ({n_fibers} fibers, fiberIds {fid_min}-{fid_max})",
-            toolbar="above",
-            axiswise=True,  # Disable axis linking
-            framewise=True,  # Each frame is independent
-            hover_tooltips=[
-                ("Wavelength", "$x{0.1f} nm"),
-                ("Fiber Index", "$y{int}"),
-                ("Fiber ID", "@fiberId"),
-                ("Flux", "@flux{0.2f}"),
-            ],
+        view = view.opts(
+            hv.opts.Image(
+                cmap="cividis",
+                clim=display_limits(stats, range_mode),
+                colorbar=False,
+                hooks=hooks,
+                tools=[
+                    "hover",
+                    "box_zoom",
+                    "wheel_zoom",
+                    "pan",
+                    "undo",
+                    "redo",
+                    "reset",
+                    "save",
+                ],
+                active_tools=["box_zoom"],
+                default_tools=[],
+                frame_width=plot_width,
+                frame_height=plot_height,
+                # data_aspect removed - causes white screen with large landscape arrays
+                xlabel="Wavelength (nm)",
+                ylabel="Fiber Index",  # 0-based index, not fiberId (has gaps)
+                title=f"1D Spectra as Image - Visit {visit} ({n_fibers} fibers, fiberIds {fid_min}-{fid_max})",
+                toolbar="above",
+                axiswise=True,  # Disable axis linking
+                framewise=True,  # Each frame is independent
+                hover_tooltips=[
+                    ("Wavelength", "$x{0.1f} nm"),
+                    ("Fiber Index", "$y{int}"),
+                    ("Fiber ID", "@fiberId"),
+                    ("Flux", "@flux{0.2f}"),
+                ],
+            )
         )
 
         logger.info("1D spectra image created successfully")
-        return img
+        return view
 
     except Exception as e:
         error_msg = str(e)
