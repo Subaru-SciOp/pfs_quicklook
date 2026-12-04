@@ -1,3 +1,5 @@
+import math
+
 import holoviews as hv
 import numpy as np
 import pytest
@@ -278,15 +280,15 @@ def test_1d_image_unaligned_window_returns_source_pixels_on_source_grid():
                 assert a == b or (np.isnan(a) and np.isnan(b))
 
 
-def _tall_image(rows, cols, nan_rows=()):
+def _tall_image(rows, cols, nan_rows=(), left=0, step=1, row_scale=1000):
     i = np.arange(rows, dtype=np.float32)[:, None]
-    value = 1000 * i + np.arange(cols, dtype=np.float32)
+    value = row_scale * i + np.arange(cols, dtype=np.float32)
     value[list(nan_rows)] = np.nan
     row_id = np.broadcast_to(100 + 3 * i, (rows, cols))
     data = np.stack([value[::-1], row_id[::-1]], axis=-1)
     return hv.Image(
         data,
-        bounds=(0, -0.5, cols, rows - 0.5),
+        bounds=(left, -0.5, left + cols * step, rows - 0.5),
         kdims=["x", "y"],
         vdims=["value", "row_id"],
     )
@@ -339,3 +341,79 @@ def test_screen_resolution_passes_sampled_kdims_to_resample():
     xs, ys, _, _ = _centres(out)
     assert len(ys) < 1030
     _assert_each_row_is_one_source_row(img, out, row_step=37)
+
+
+WIDE_STEP = 0.0677
+WIDE_LEFT = 369.966 - WIDE_STEP / 2
+WIDE_COLS, WIDE_ROWS = 1500, 30
+WIDE_FRAME = (16, 4)
+WIDE_Y_RANGE = (2.3, 24.6)
+
+
+def _wide_image(row_scale=1000):
+    return _tall_image(
+        WIDE_ROWS, WIDE_COLS, left=WIDE_LEFT, step=WIDE_STEP, row_scale=row_scale
+    )
+
+
+def _wide_window(p0, p1):
+    """x range from fractional column positions; the number of columns it touches."""
+    x_range = (WIDE_LEFT + p0 * WIDE_STEP, WIDE_LEFT + p1 * WIDE_STEP)
+    return x_range, math.ceil(p1) - math.floor(p0)
+
+
+def _wide_n_y():
+    y0, y1 = WIDE_Y_RANGE
+    return math.ceil(y1 + 0.5) - math.floor(y0 + 0.5)
+
+
+def test_sampled_kdim_with_fractional_pixel_width_gives_frame_size_and_source_rows():
+    img = _wide_image()
+    width, height = WIDE_FRAME
+    for p0, p1 in [
+        (153.1, 184.6),
+        (153.1, 280.6),
+        (230.7, 357.6),
+        (17.3, 96.6),
+        (17.3, 144.6),
+    ]:
+        x_range, n_x = _wide_window(p0, p1)
+        assert n_x % width == 0
+        out = resample(
+            img, ("row_id",), x_range, WIDE_Y_RANGE, width, height, sampled_kdims=("y",)
+        )
+        xs, ys, _, _ = _centres(out)
+        assert (len(xs), len(ys)) == (min(n_x, width), min(_wide_n_y(), height)), (p0, p1)
+        _assert_each_row_is_one_source_row(img, out)
+
+
+def test_axis_that_fits_the_frame_keeps_exact_source_pixels():
+    img = _wide_image(row_scale=0)
+    width, height = WIDE_FRAME
+    for sampled in [(), ("y",)]:
+        for p0, p1 in [
+            (11.3, 14.3),
+            (21.2, 33.0),
+            (27.8, 41.3),
+            (34.4, 49.6),
+            (14.6, 24.7),
+            (50.9, 64.1),
+        ]:
+            x_range, n_x = _wide_window(p0, p1)
+            assert n_x <= width
+            out = resample(
+                img, ("row_id",), x_range, WIDE_Y_RANGE, width, height, sampled
+            )
+            xs, ys, _, _ = _centres(out)
+            np.testing.assert_allclose(
+                xs,
+                WIDE_LEFT + (np.arange(math.floor(p0), math.ceil(p1)) + 0.5) * WIDE_STEP,
+                err_msg=f"{sampled} {p0} {p1}",
+            )
+            for x in xs:
+                source = _at(img, "value", x, 0)
+                for y in ys:
+                    np.testing.assert_allclose(
+                        _at(out, "value", x, y), source, rtol=1e-6,
+                        err_msg=f"{sampled} {p0} {p1} x={x} y={y}",
+                    )
