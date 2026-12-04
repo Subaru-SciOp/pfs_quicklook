@@ -1,6 +1,7 @@
 import numpy as np
+import pytest
 
-from spectrum_binning import bin_spectrum, error_band_patch
+from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_columns
 
 FLAGS = 0b1
 
@@ -91,3 +92,61 @@ def test_error_band_leaves_gaps_empty():
 def test_error_band_of_all_nan_spectrum_is_empty():
     x, y = error_band_patch(np.arange(3.0), np.full(3, np.nan), np.ones(3))
     assert x.size == 0 and y.size == 0
+
+
+def _merged_m_arm_grid():
+    """pfsMerged grid of an m-arm visit (155674): 0.08 nm, one 0.04 nm step,
+    0.045 nm, one 0.04 nm step, 0.08 nm"""
+    blue = np.linspace(370.0, 694.96, 4063)
+    medium = np.linspace(695.0, 905.0, 4667)
+    nir = np.linspace(905.04, 1270.0, 4563)
+    return np.concatenate([blue, medium, nir])
+
+
+def _column_wavelengths(wl, columns):
+    n_columns = np.arange(len(wl))[columns].size
+    return np.linspace(wl[0], wl[-1], n_columns)
+
+
+def test_nonuniform_grid_puts_pixel_at_its_wavelength():
+    wl = _merged_m_arm_grid()
+    assert wl[1799] == pytest.approx(513.92)
+    columns = uniform_wavelength_columns(wl)
+    grid = _column_wavelengths(wl, columns)
+    step = grid[1] - grid[0]
+    j = np.argmin(np.abs(grid - 513.92))
+    assert columns[j] == 1799
+    assert abs(grid[j] - 513.92) <= step / 2
+
+
+def test_nonuniform_grid_is_linear_at_finest_step_and_spans_input():
+    wl = _merged_m_arm_grid()
+    grid = _column_wavelengths(wl, uniform_wavelength_columns(wl))
+    assert grid.size == 22501
+    np.testing.assert_allclose(np.diff(grid), 0.04, rtol=1e-9)
+    assert grid[0] == wl[0]
+    assert grid[-1] == wl[-1]
+
+
+def test_nonuniform_grid_keeps_every_pixel_in_order():
+    wl = _merged_m_arm_grid()
+    columns = uniform_wavelength_columns(wl)
+    assert np.all(np.diff(columns) >= 0)
+    np.testing.assert_array_equal(np.unique(columns), np.arange(wl.size))
+
+
+def test_nonuniform_grid_picks_nearest_pixel():
+    wl = _merged_m_arm_grid()
+    columns = uniform_wavelength_columns(wl)
+    grid = _column_wavelengths(wl, columns)
+    picked = np.abs(grid - wl[columns])
+    for neighbour in (np.maximum(columns - 1, 0), np.minimum(columns + 1, wl.size - 1)):
+        assert np.all(picked <= np.abs(grid - wl[neighbour]) + 1e-9)
+
+
+def test_uniform_grid_is_identity_without_copy():
+    wl = np.linspace(370.0, 1270.0, 11251)
+    flux = np.arange(3 * wl.size, dtype=np.float32).reshape(3, wl.size)
+    selected = flux[:, uniform_wavelength_columns(wl)]
+    np.testing.assert_array_equal(selected, flux)
+    assert np.shares_memory(selected, flux)
