@@ -88,7 +88,7 @@ The **Display range** buttons above the SM tabs set which pixel values map to th
 - **zscale**: astropy's ZScale interval.
 - **minmax**: the full range from the minimum to the maximum pixel value.
 
-All modes are linear. Changing the selection does not re-read data or resend the images: only the color limits are sent to your browser. The browser then recolors the images in the visible SM tab, which takes a few seconds for full 4k images (about 7 seconds for three arms in Firefox). A loading spinner covers the images until it finishes. The hover tooltip always shows the raw pixel value.
+All modes are linear. Changing the selection does not re-read data or resend the images: only the color limits are sent to your browser. The browser then recolors the images in the visible SM tab. This takes a fraction of a second, because each image is at screen resolution (see [Hover](#hover)). A loading spinner covers the images until it finishes.
 
 ## Interactive Controls
 
@@ -110,7 +110,16 @@ Each 2D image plot provides interactive controls through the Bokeh toolbar:
 - **Action**: Move mouse over the image
 - **Display**: Tooltip shows:
   - X, Y pixel coordinates
-  - Intensity value at that position
+  - Raw Value at that position
+  - Fiber ID and Wavelength (when the detector map overlay is on)
+
+The images are resampled to the size of the plot, and again each time you zoom or pan, so the browser never receives the full 4k × 4k image. This changes what the tooltip shows:
+
+- **Zoomed out** (several detector pixels under one screen pixel): Raw Value is the mean of the detector pixels under that screen pixel. NaN pixels are left out of the mean.
+- **At 1:1 or closer**: Raw Value is the raw value of the detector pixel.
+- **Fiber ID and Wavelength** are always those of one real detector pixel, at any zoom level. They are never averaged.
+
+Thin features such as a single hot pixel can be averaged away while zoomed out. Zoom in to see them.
 
 ### Reset
 

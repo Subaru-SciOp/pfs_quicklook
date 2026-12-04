@@ -21,6 +21,7 @@ from display_range import (
     display_limits,
 )
 from loguru import logger
+from screen_resolution import refresh_on_doubletap, screen_resolution
 from spectrum_binning import bin_spectrum, error_band_patch
 
 # Configure logger with INFO level
@@ -1001,6 +1002,11 @@ def create_holoviews_from_arrays(
     Create HoloViews images from numpy arrays.
     Must be called in main thread (HoloViews objects are not pickle-able).
 
+    Each element is a DynamicMap that resamples the full-resolution image to
+    the plot's window and frame size (``screen_resolution``), so the browser
+    never receives more than about one pixel per screen pixel. ``on_mapper``
+    therefore runs on every re-render, not once.
+
     The image carries raw values only. The color limits come from the
     display statistics and ``range_mode``, so the range can later be changed
     on the client by updating the Bokeh color mapper.
@@ -1020,7 +1026,7 @@ def create_holoviews_from_arrays(
     Returns
     -------
     list of tuples
-        List of (arm, hv.Image, error_msg) tuples
+        List of (arm, hv.DynamicMap, error_msg) tuples
     """
     logger.info(f"Creating HoloViews images for SM{spectrograph} in main thread")
 
@@ -1061,7 +1067,8 @@ def create_holoviews_from_arrays(
                     vdims=vdims_list,
                 )
 
-                # Note: Using Image directly without rasterize for proper hover functionality
+                lookup_vdims = ("fiber_id", "wavelength") if detmap_enabled else ()
+                view = screen_resolution(img, lookup_vdims)
                 BASE_SIZE = 512
                 aspect_ratio = width / height
                 plot_width, plot_height = (
@@ -1090,41 +1097,43 @@ def create_holoviews_from_arrays(
                     ]
 
                 stats = metadata["display_stats"]
-                hooks = (
+                hooks = [refresh_on_doubletap] + (
                     [_color_mapper_hook(on_mapper, f"{arm}{spectrograph}", stats)]
                     if on_mapper is not None
                     else []
                 )
 
-                img.opts(
-                    cmap="cividis",
-                    clim=display_limits(stats, range_mode),
-                    colorbar=False,
-                    hooks=hooks,
-                    tools=[
-                        "box_zoom",
-                        "wheel_zoom",
-                        "pan",
-                        "undo",
-                        "redo",
-                        "reset",
-                        "save",
-                    ],
-                    active_tools=["box_zoom"],
-                    default_tools=[],  # Disable default tools to prevent duplicate tooltips
-                    hover_tooltips=hover_tooltips,
-                    frame_width=plot_width,
-                    frame_height=plot_height,
-                    data_aspect=1.0,  # 1:1 pixel aspect ratio
-                    title=metadata["title"],
-                    xlabel="X (pixels)",
-                    ylabel="Y (pixels)",
-                    toolbar="above",
-                    axiswise=True,  # Disable axis linking between plots
-                    framewise=True,  # Each frame is independent
+                view = view.opts(
+                    hv.opts.Image(
+                        cmap="cividis",
+                        clim=display_limits(stats, range_mode),
+                        colorbar=False,
+                        hooks=hooks,
+                        tools=[
+                            "box_zoom",
+                            "wheel_zoom",
+                            "pan",
+                            "undo",
+                            "redo",
+                            "reset",
+                            "save",
+                        ],
+                        active_tools=["box_zoom"],
+                        default_tools=[],  # Disable default tools to prevent duplicate tooltips
+                        hover_tooltips=hover_tooltips,
+                        frame_width=plot_width,
+                        frame_height=plot_height,
+                        data_aspect=1.0,  # 1:1 pixel aspect ratio
+                        title=metadata["title"],
+                        xlabel="X (pixels)",
+                        ylabel="Y (pixels)",
+                        toolbar="above",
+                        axiswise=True,  # Disable axis linking between plots
+                        framewise=True,  # Each frame is independent
+                    )
                 )
 
-                hv_results.append((arm, img, None))
+                hv_results.append((arm, view, None))
                 logger.info(f"Created HoloViews image for arm {arm}, SM{spectrograph}")
 
             except Exception as e:
