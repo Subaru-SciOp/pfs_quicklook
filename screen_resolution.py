@@ -44,7 +44,12 @@ def _snap(window, origin, upper, density):
     eps = 1e-9
     lo = origin + math.floor((min(window) - origin) * density + eps) / density
     hi = origin + math.ceil((max(window) - origin) * density - eps) / density
-    return max(lo, origin), min(hi, upper)
+    lo, hi = max(lo, origin), min(hi, upper)
+    # HoloViews fails on an empty slice and on a one-pixel axis (no density).
+    two = 2 / density
+    lo = min(lo, upper - two)
+    hi = max(hi, lo + two)
+    return lo, hi
 
 
 def resample(image, lookup_vdims, x_range, y_range, width, height):
@@ -66,7 +71,9 @@ def resample(image, lookup_vdims, x_range, y_range, width, height):
     -------
     hv.Image
         Same kdims and vdims (names and order) as ``image``. The window is first
-        expanded outward to the source pixel edges, clipped to the image. When the
+        expanded outward to the source pixel edges, clipped to the image, and
+        widened inside the image to at least two source pixels per axis; a window
+        off the image becomes the two pixels at the nearest edge. When the
         expanded window has no more detector pixels than the frame has screen
         pixels in both axes, the result is the source pixels of that window
         unchanged, on the source's own pixel grid. Otherwise it is resampled.

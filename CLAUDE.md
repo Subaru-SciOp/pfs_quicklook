@@ -340,7 +340,7 @@ pfs_quicklook/
 
 - `resample` is the pure function: the visible window of `image` at the frame size, with the same kdims and vdims. Built on HoloViews `regrid` (datashader), two calls merged into one `hv.Image`
 - Value vdims (`raw_value`) use `VALUE_AGGREGATOR = "mean"`, lookup vdims (`fiber_id`, `wavelength`) use `LOOKUP_AGGREGATOR = "first"` so they stay real source values
-- The window is first expanded outward to the source pixel edges. When it then has no more detector pixels than frame pixels, the result is the source pixels unchanged (a coordinate slice, no `regrid`)
+- The window is first expanded outward to the source pixel edges, clipped to the image, and widened inside the image to at least two source pixels per axis, so no reachable viewport raises: one off the image gets the two pixels at the nearest edge, which lie outside the view and draw nothing. When it then has no more detector pixels than frame pixels, the result is the source pixels unchanged (a coordinate slice, no `regrid`)
 - `screen_resolution` wraps it in a `DynamicMap` driven by `RangeXY` and `PlotSize`, so every zoom, pan or resize resamples the full array on the server (measured per 4k image: about 16 ms without the overlay, about 77 ms with it, most of that copying the two lookup vdims out of the stacked array)
 - `refresh_on_doubletap` is a plot hook for every `screen_resolution` view: Bokeh's box zoom undoes the last zoom on a double tap without emitting `RangesUpdate`, so the hook attaches one `CustomJS` per figure that emits it with the restored ranges, and the view is resampled
 
