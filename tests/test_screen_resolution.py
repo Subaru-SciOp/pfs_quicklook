@@ -1,7 +1,7 @@
 import holoviews as hv
 import numpy as np
 
-from screen_resolution import resample
+from screen_resolution import refresh_on_doubletap, resample, screen_resolution
 
 hv.extension("bokeh")
 
@@ -107,3 +107,18 @@ def test_nan_is_ignored_unless_the_whole_block_is_nan():
     xs, ys, _, _ = _centres(out)
     finite = sum(np.isfinite(_at(out, "raw_value", x, y)) for x in xs for y in ys)
     assert finite == len(xs) * len(ys) - 1
+
+
+def test_doubletap_emits_one_ranges_update_across_rerenders():
+    renders = []
+    img, _ = _image()
+    view = screen_resolution(img).opts(
+        hooks=[refresh_on_doubletap, lambda plot, element: renders.append(plot.state)]
+    )
+    plot = hv.renderer("bokeh").get_plot(view)
+    (ranges,) = [s for s in view.streams if isinstance(s, hv.streams.RangeXY)]
+    ranges.event(x_range=(4, 8), y_range=(4, 8))
+
+    assert len(renders) > 1 and all(fig is plot.state for fig in renders)
+    (callback,) = plot.state.js_event_callbacks["doubletap"]
+    assert "RangesUpdate" in callback.code
