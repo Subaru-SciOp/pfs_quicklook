@@ -40,6 +40,18 @@ def _regrid(image, aggregator, x_range, y_range, width, height):
     )
 
 
+def _first_keeping_nan(image, x_range, y_range, width, height):
+    """datashader ``first`` skips NaN and would take the next pixel, so NaN is
+    regridded as a separate finite mask."""
+    names = [d.name for d in image.vdims]
+    masks = {f"{n} is nan": image.data[n].isnull().astype("float32") for n in names}
+    finite = hv.Image(
+        image.data.fillna(0).assign(masks), kdims=image.kdims, vdims=names + list(masks)
+    )
+    out = _regrid(finite, LOOKUP_AGGREGATOR, x_range, y_range, width, height).data
+    return xr.Dataset({n: out[n].where(out[f"{n} is nan"] == 0) for n in names})
+
+
 def _snap(window, origin, upper, density):
     eps = 1e-9
     lo = origin + math.floor((min(window) - origin) * density + eps) / density
@@ -52,7 +64,7 @@ def _snap(window, origin, upper, density):
     return lo, hi
 
 
-def resample(image, lookup_vdims, x_range, y_range, width, height):
+def resample(image, lookup_vdims, x_range, y_range, width, height, sampled_kdims=()):
     """Resample ``image`` to the visible window at screen resolution.
 
     Parameters
@@ -61,11 +73,17 @@ def resample(image, lookup_vdims, x_range, y_range, width, height):
         Full-resolution image.
     lookup_vdims : sequence of str
         Names of vdims that must stay real source values (resampled with
-        ``first``). Every other vdim is averaged (``mean``).
+        ``first``). Every other vdim is averaged (``mean``), except along
+        ``sampled_kdims``.
     x_range, y_range : tuple of float or None
         Visible window. ``None`` means the whole image.
     width, height : int
         Frame size in screen pixels.
+    sampled_kdims : sequence of str, optional
+        Names of kdims along which no vdim is averaged: each output pixel takes
+        one source pixel along that axis, the same one for every vdim, lookups
+        included. Along a kdim not listed here the non-lookup vdims are still
+        the mean.
 
     Returns
     -------
@@ -89,11 +107,26 @@ def resample(image, lookup_vdims, x_range, y_range, width, height):
     values = [n for n in names if n not in lookup_vdims]
     lookups = [n for n in names if n in lookup_vdims]
 
-    parts = [
-        _regrid(image.reindex(vdims=group), aggregator, x_range, y_range, width, height).data
-        for group, aggregator in ((values, VALUE_AGGREGATOR), (lookups, LOOKUP_AGGREGATOR))
-        if group
-    ]
+    parts = []
+    if values:
+        x_dim, y_dim = (d.name for d in image.kdims)
+        mean = _regrid(
+            image.reindex(vdims=values),
+            VALUE_AGGREGATOR,
+            x_range,
+            y_range,
+            n_x if x_dim in sampled_kdims else width,
+            n_y if y_dim in sampled_kdims else height,
+        )
+        if sampled_kdims:
+            parts.append(_first_keeping_nan(mean, x_range, y_range, width, height))
+        else:
+            parts.append(mean.data)
+    if lookups:
+        lookup = _regrid(
+            image.reindex(vdims=lookups), LOOKUP_AGGREGATOR, x_range, y_range, width, height
+        )
+        parts.append(lookup.data)
     return hv.Image(
         xr.merge(parts, join="exact"),
         kdims=image.kdims,
@@ -101,11 +134,24 @@ def resample(image, lookup_vdims, x_range, y_range, width, height):
     )
 
 
-def screen_resolution(image, lookup_vdims=()):
+def screen_resolution(image, lookup_vdims=(), sampled_kdims=()):
     """Return a DynamicMap that resamples ``image`` to the plot's window and size.
 
-    The window comes from the plot's range stream and the size from its frame,
-    so the view is recomputed on every zoom, pan and resize.
+    Parameters
+    ----------
+    image : hv.Image
+        Full-resolution image.
+    lookup_vdims : sequence of str, optional
+        Passed to ``resample``.
+    sampled_kdims : sequence of str, optional
+        Passed to ``resample``.
+
+    Returns
+    -------
+    hv.DynamicMap
+        ``resample`` of ``image``, with the window from the plot's range stream
+        and the size from its frame, so the view is recomputed on every zoom,
+        pan and resize.
     """
     ranges = hv.streams.RangeXY()
     size = hv.streams.PlotSize()
@@ -119,6 +165,7 @@ def screen_resolution(image, lookup_vdims=()):
             y_range,
             width or DEFAULT_FRAME_SIZE,
             height or DEFAULT_FRAME_SIZE,
+            sampled_kdims,
         )
 
     return hv.DynamicMap(view, streams=[ranges, size])

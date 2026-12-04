@@ -1540,9 +1540,11 @@ def build_1d_spectra_as_image(
     -------
     hv.DynamicMap or hv.Image
         DynamicMap that resamples the full-resolution image to the visible window
-        and frame size (``screen_resolution``). Zoomed out, ``flux`` is the mean
-        of the pixels under a screen pixel and ``fiberId`` is that of one real
-        fiber in the block. An ``hv.Image`` placeholder is returned on error.
+        and frame size (``screen_resolution``). Zoomed out, each screen row
+        shows one real fiber of the several under it: ``fiberId`` names that
+        fiber and ``flux`` is the mean of its pixels along wavelength only.
+        Zoomed in to one row per fiber or closer, every fiber is shown. An
+        ``hv.Image`` placeholder is returned on error.
     """
     try:
         b = get_butler(datastore, base_collection, visit)
@@ -1647,7 +1649,9 @@ def build_1d_spectra_as_image(
             else []
         )
 
-        view = screen_resolution(img, lookup_vdims=("fiberId",))
+        view = screen_resolution(
+            img, lookup_vdims=("fiberId",), sampled_kdims=("fiber_index",)
+        )
 
         # Apply options with hover_tooltips
         # NOTE: data_aspect=1.0 causes rendering issues with large non-square arrays
