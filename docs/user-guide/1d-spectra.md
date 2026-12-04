@@ -75,7 +75,7 @@ The gallery view has the same **Display range** control as the 2D Images tab: me
 
 ### Hover
 
-The image is drawn at screen resolution, so it stays responsive although it holds about 30 million pixels. While you are zoomed out, one screen pixel covers many wavelength pixels and often several neighbouring fibers. Each screen row then shows one of those fibers, and the others are not drawn:
+The image is drawn at screen resolution, so it stays responsive although it holds 30 to 60 million pixels. While you are zoomed out, one screen pixel covers many wavelength pixels and often several neighbouring fibers. Each screen row then shows one of those fibers, and the others are not drawn:
 
 - **Fiber ID** is the fiber that the screen row shows.
 - **Flux** is the mean of that fiber's own pixels under the screen pixel, across wavelength only. NaN pixels are ignored. Flux and Fiber ID always belong to the same fiber, so plotting that fiber in the 1D Spectra tab shows what the row showed.

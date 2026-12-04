@@ -1,4 +1,4 @@
-"""Pixel binning of 1D spectra"""
+"""Pixel binning and wavelength regridding of 1D spectra"""
 
 import numpy as np
 
@@ -87,3 +87,44 @@ def error_band_patch(wavelength, flux, variance):
         xs += [wavelength[r], wavelength[r][::-1], [np.nan]]
         ys += [lower[r], upper[r][::-1], [np.nan]]
     return np.concatenate(xs)[:-1], np.concatenate(ys)[:-1]
+
+
+def uniform_wavelength_columns(wavelength):
+    """Source pixel of each column of a uniform wavelength grid
+
+    Parameters
+    ----------
+    wavelength : ndarray
+        Increasing wavelength of each source pixel
+
+    Returns
+    -------
+    columns : slice or ndarray of int
+        Index along the source pixel axis, so ``flux[..., columns]`` has one
+        column per uniform grid point. Column ``j`` sits at
+        ``wavelength[0] + j * step`` with
+        ``step = (wavelength[-1] - wavelength[0]) / (n_columns - 1)``.
+        ``slice(None)`` when ``wavelength`` is already uniform, so indexing
+        returns a view.
+
+    Notes
+    -----
+    The grid counts as uniform when every pixel lies within 1% of a step of
+    the straight line from the first to the last wavelength. Otherwise the
+    step is the finest step of the input and each column takes the nearest
+    source pixel. Since no source step is finer than the grid step, every
+    source pixel appears at least once.
+    """
+    wavelength = np.asarray(wavelength, dtype=float)
+    n = wavelength.size
+    lam0, lam1 = wavelength[0], wavelength[-1]
+    linear = np.linspace(lam0, lam1, n)
+    if np.abs(wavelength - linear).max() <= 0.01 * (lam1 - lam0) / (n - 1):
+        return slice(None)
+
+    n_columns = int(round((lam1 - lam0) / np.diff(wavelength).min())) + 1
+    grid = np.linspace(lam0, lam1, n_columns)
+    right = np.searchsorted(wavelength, grid).clip(1, n - 1)
+    left = right - 1
+    take_left = grid - wavelength[left] <= wavelength[right] - grid
+    return np.where(take_left, left, right)
