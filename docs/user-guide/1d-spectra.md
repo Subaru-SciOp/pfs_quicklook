@@ -71,7 +71,16 @@ The gallery view displays a 2D image where:
 
 ### Display Range
 
-The gallery view has the same **Display range** control as the 2D Images tab: median ± 1σ / 2σ / 3σ / 5σ, zscale, and minmax. Here the statistics are computed over the whole flux array. All modes are linear. Changing the selection sends only the color limits to the browser, and a loading spinner shows while the browser recolors the image. See [Display Range](2d-images.md#display-range) for details.
+The gallery view has the same **Display range** control as the 2D Images tab: median ± 1σ / 2σ / 3σ / 5σ, zscale, and minmax. Here the statistics are computed over the whole flux array. All modes are linear. Changing the selection sends only the color limits to the browser, so the image recolors in a fraction of a second. See [Display Range](2d-images.md#display-range) for details.
+
+### Hover
+
+The image is drawn at screen resolution, so it stays responsive although it holds about 30 million pixels. While you are zoomed out, one screen pixel covers many wavelength pixels and often several neighbouring fibers:
+
+- **Flux** is the mean of the pixels under that screen pixel, across wavelength and across neighbouring fibers. NaN pixels are ignored.
+- **Fiber ID** is that of one real fiber in the block, not an average.
+
+Zoom in until one screen pixel covers one data pixel or less, and Flux and Fiber ID are those of that single pixel.
 
 ### Interactive Controls
 

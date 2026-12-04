@@ -88,7 +88,7 @@ The **Display range** buttons above the SM tabs set which pixel values map to th
 - **zscale**: astropy's ZScale interval.
 - **minmax**: the full range from the minimum to the maximum pixel value.
 
-All modes are linear. Changing the selection does not re-read data or resend the images: only the color limits are sent to your browser. The browser then recolors the images in the visible SM tab. This takes a fraction of a second, because each image is at screen resolution (see [Hover](#hover)). A loading spinner covers the images until it finishes.
+All modes are linear. Changing the selection does not re-read data or resend the images: only the color limits are sent to your browser. The browser then recolors the images in the visible SM tab. This takes a fraction of a second, because each image is at screen resolution (see [Hover](#hover)).
 
 ## Interactive Controls
 

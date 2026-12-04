@@ -353,8 +353,8 @@ pfs_quicklook/
 **`build_1d_spectra_as_image(datastore, base_collection, visit, fiber_ids, range_mode, on_mapper=None)`**:
 
 - Creates 2D image representation of 1D spectra (each row = one fiber)
-- vdims `flux` and `fiberId` as float32; `clim` and `on_mapper("1d_image", ...)` work as in 2D
-- Returns: HoloViews Image object
+- vdims `flux` and `fiberId` as float32 (kdims `wavelength`, `fiber_index`); `clim` and `on_mapper("1d_image", ...)` work as in 2D
+- Returns: `screen_resolution(img, lookup_vdims=("fiberId",))`, a DynamicMap over the full-resolution image (about 2604 × 11501 pixels, 30 Mpx); the error path returns a placeholder `hv.Image`
 
 #### app.py Helper Functions
 
@@ -1224,12 +1224,12 @@ Valid fiber IDs: 1-2604
 
 2D images and the 1D Image tab share one display-range mechanism ([display_range.py](display_range.py)):
 
-- Images are sent to the browser as raw float32 values, with a linear color mapper. The 2D images are screen-resolution views of the full-resolution arrays ([screen_resolution.py](screen_resolution.py)), resampled on every zoom or pan. The display statistics and limits still come from the full-resolution array. While zoomed out the hover Raw Value is the mean of the detector pixels under a screen pixel (NaN ignored unless the whole block is NaN), at 1:1 or closer it is the raw pixel. Fiber ID and wavelength are always those of one real pixel (`first`).
+- Images are sent to the browser as raw float32 values, with a linear color mapper. The 2D images and the 1D Image are screen-resolution views of the full-resolution arrays ([screen_resolution.py](screen_resolution.py)), resampled on every zoom or pan. The display statistics and limits still come from the full-resolution array. While zoomed out the hover Raw Value (2D) or Flux (1D Image) is the mean of the pixels under a screen pixel (NaN ignored unless the whole block is NaN), at 1:1 or closer it is the raw pixel. Fiber ID and wavelength (2D) and fiberId (1D Image) are always those of one real pixel (`first`); in the 1D Image a block spans several fibers, so the fiberId is that of one of them.
 - A re-render (zoom, pan) resets the Bokeh color limits to the `clim` opt, so `make_mapper_registrar`'s `on_mapper` sets the limits from the range selector's current value on every render. The selector widget owns the current mode.
 - `compute_display_stats()` (run in the joblib worker for 2D) gives median, sigma (astropy `mad_std`, i.e. 1.4826 × MAD), zscale limits, and finite min/max, using a ~1 Mpix strided subsample for the robust statistics and the full array for min/max.
 - Modes (`DISPLAY_RANGE_MODES`): `median ± 1σ/2σ/3σ/5σ` (default `median ± 3σ`), `zscale` (astropy `ZScaleInterval`), `minmax`.
 - `display_limits(stats, mode)` maps a mode to `(low, high)`.
-- The app keeps `state["color_mappers"] = {"2d": {}, "1d_image": {}}`, each `{key: (LinearColorMapper, DisplayStats)}`, filled by an `on_mapper` plot hook. The `range_2d_sel` / `range_1d_image_sel` watchers call `mapper.update(low=, high=)` inside `pn.io.unlocked()` (required because watchers run in a worker thread with `--num-threads`). Only ~600 bytes are sent, no image data.
+- The app keeps `state["color_mappers"] = {"2d": {}, "1d_image": {}}`, each `{key: (LinearColorMapper, DisplayStats)}`, filled by an `on_mapper` plot hook. The `range_2d_sel` / `range_1d_image_sel` watchers call `mapper.update(low=, high=)` inside `pn.io.unlocked()` (required because watchers run in a worker thread with `--num-threads`). Only ~600 bytes are sent, no image data. There is no loading spinner for this: with screen-resolution images the browser recolors in about 0.4 s.
 
 ### Bokeh Figure Configuration
 
