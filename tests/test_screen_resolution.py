@@ -213,3 +213,66 @@ def test_doubletap_emits_one_ranges_update_across_rerenders():
     assert len(renders) > 1 and all(fig is plot.state for fig in renders)
     (callback,) = plot.state.js_event_callbacks["doubletap"]
     assert "RangesUpdate" in callback.code
+
+
+NX, NY = 40, 12
+STEP = 0.37
+LAM0 = 380.0
+BOUNDS_1D = (LAM0 - STEP / 2, -0.5, LAM0 + (NX - 1) * STEP + STEP / 2, NY - 0.5)
+KDIMS_1D = ["wavelength", "fiber_index"]
+
+
+def _image_1d():
+    flux = np.arange(NX * NY, dtype=np.float32).reshape(NY, NX)
+    flux[:, 7] = np.nan
+    fiber_id = np.tile((100 + 3 * np.arange(NY, dtype=np.float32))[:, None], (1, NX))
+    data = np.stack([flux[::-1], fiber_id[::-1]], axis=-1)
+    return hv.Image(data, bounds=BOUNDS_1D, kdims=KDIMS_1D, vdims=["flux", "fiberId"])
+
+
+def _at_1d(img, name, x, y):
+    return float(img.reindex(vdims=[name])[x, y])
+
+
+def _centres_1d(out):
+    xs = out.dimension_values("wavelength", expanded=False)
+    ys = out.dimension_values("fiber_index", expanded=False)
+    return xs, ys, xs[1] - xs[0], ys[1] - ys[0]
+
+
+def test_1d_image_full_frame_value_is_block_mean_and_lookup_is_real():
+    img = _image_1d()
+    out = resample(img, ("fiberId",), None, None, 10, 4)
+    assert [d.name for d in out.kdims] == KDIMS_1D
+    assert [d.name for d in out.vdims] == ["flux", "fiberId"]
+    xs, ys, dx, dy = _centres_1d(out)
+    assert len(xs) <= 10 and len(ys) <= 4
+    real_ids = {float(v) for v in img.dimension_values("fiberId")}
+    for x in xs:
+        for y in ys:
+            sel = img[x - dx / 2 : x + dx / 2, y - dy / 2 : y + dy / 2]
+            flux = np.asarray(sel.dimension_values("flux"))
+            ids = np.asarray(sel.dimension_values("fiberId"))
+            if np.isfinite(flux).any():
+                np.testing.assert_allclose(
+                    _at_1d(out, "flux", x, y), np.nanmean(flux), rtol=1e-5
+                )
+            assert _at_1d(out, "fiberId", x, y) in ids
+            assert _at_1d(out, "fiberId", x, y) in real_ids
+
+
+def test_1d_image_unaligned_window_returns_source_pixels_on_source_grid():
+    img = _image_1d()
+    x_range = (LAM0 + 5.3 * STEP, LAM0 + 11.6 * STEP)
+    y_range = (2.2, 5.9)
+    out = resample(img, ("fiberId",), x_range, y_range, 200, 200)
+    xs, ys, dx, dy = _centres_1d(out)
+    np.testing.assert_allclose(dx, STEP)
+    np.testing.assert_allclose(dy, 1.0)
+    np.testing.assert_allclose(xs, LAM0 + np.arange(5, 13) * STEP)
+    np.testing.assert_allclose(ys, np.arange(2, 7))
+    for name in ("flux", "fiberId"):
+        for x in xs:
+            for y in ys:
+                a, b = _at_1d(out, name, x, y), _at_1d(img, name, x, y)
+                assert a == b or (np.isnan(a) and np.isnan(b))
