@@ -276,3 +276,57 @@ def test_1d_image_unaligned_window_returns_source_pixels_on_source_grid():
             for y in ys:
                 a, b = _at_1d(out, name, x, y), _at_1d(img, name, x, y)
                 assert a == b or (np.isnan(a) and np.isnan(b))
+
+
+def _tall_image(rows, cols):
+    i = np.arange(rows, dtype=np.float32)[:, None]
+    value = 1000 * i + np.arange(cols, dtype=np.float32)
+    row_id = np.broadcast_to(100 + 3 * i, (rows, cols))
+    data = np.stack([value[::-1], row_id[::-1]], axis=-1)
+    return hv.Image(
+        data,
+        bounds=(0, -0.5, cols, rows - 0.5),
+        kdims=["x", "y"],
+        vdims=["value", "row_id"],
+    )
+
+
+def _assert_each_row_is_one_source_row(img, out, row_step=1):
+    xs, ys, dx, dy = _centres(out)
+    for y in ys[::row_step]:
+        ids = {_at(out, "row_id", x, y) for x in xs}
+        assert len(ids) == 1, (y, ids)
+        (row_id,) = ids
+        row = (row_id - 100) / 3
+        assert y - dy / 2 <= row <= y + dy / 2, (y, dy, row)
+        for x in xs:
+            sel = img[x - dx / 2 : x + dx / 2, row - 0.25 : row + 0.25]
+            assert set(sel.dimension_values("row_id")) == {row_id}
+            np.testing.assert_allclose(
+                _at(out, "value", x, y),
+                np.asarray(sel.dimension_values("value")).mean(),
+                rtol=1e-6,
+                err_msg=f"x={x} y={y} row_id={row_id}",
+            )
+
+
+def test_sampled_kdim_takes_the_source_row_the_lookup_names():
+    img = _tall_image(rows=23, cols=40)
+    for x_range, y_range, width, height in [
+        (None, None, 10, 5),
+        ((4.3, 27.6), (3.3, 16.1), 6, 4),
+    ]:
+        out = resample(
+            img, ("row_id",), x_range, y_range, width, height, sampled_kdims=("y",)
+        )
+        xs, ys, _, _ = _centres(out)
+        assert len(xs) <= width and len(ys) <= height
+        _assert_each_row_is_one_source_row(img, out)
+
+
+def test_screen_resolution_passes_sampled_kdims_to_resample():
+    img = _tall_image(rows=1030, cols=4)
+    out = screen_resolution(img, ("row_id",), ("y",))[()]
+    xs, ys, _, _ = _centres(out)
+    assert len(ys) < 1030
+    _assert_each_row_is_one_source_row(img, out, row_step=37)
