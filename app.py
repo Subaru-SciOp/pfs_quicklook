@@ -390,6 +390,7 @@ range_1d_image_sel = pn.widgets.RadioButtonGroup(
 )
 pane_1d_image = pn.Column(sizing_mode="scale_width")
 RANGE_PANES = {"2d": pane_2d, "1d_image": pane_1d_image}
+RANGE_SELECTORS = {"2d": range_2d_sel, "1d_image": range_1d_image_sel}
 
 
 def range_spinner_css(frame_height=500):
@@ -515,12 +516,17 @@ def make_mapper_registrar(group):
     """Return an ``on_mapper`` callback that stores mappers in ``group``'s registry.
 
     The registry is replaced in place so a re-render overwrites its entry
-    instead of appending a new one.
+    instead of appending a new one. The callback runs on every render, and a
+    re-render (zoom, pan) resets the mapper to the limits the plot was created
+    with, so it also applies the range selector's current mode.
     """
     registry = get_session_state()["color_mappers"][group]
+    selector = RANGE_SELECTORS[group]
 
     def on_mapper(key, mapper, stats):
         registry[key] = (mapper, stats)
+        low, high = display_limits(stats, selector.value)
+        mapper.update(low=low, high=high)
 
     return on_mapper
 
