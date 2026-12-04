@@ -263,10 +263,17 @@ spectro_cbg = pn.widgets.CheckButtonGroup(
 visit_mc = pn.widgets.MultiChoice(
     # name="Visit",
     options=[],
-    max_items=1,  # temporary limit to single visit mode
     placeholder="Loading visits...",  # Initial state shows loading
     sizing_mode="stretch_width",
 )
+
+# Stands in for single-visit mode until multi-visit stacking exists
+def keep_last_visit(event):
+    if len(event.new) > 1:
+        visit_mc.value = event.new[-1:]
+
+
+visit_mc.param.watch(keep_last_visit, "value")
 
 obcode_mc = pn.widgets.MultiChoice(
     name="OB Code",

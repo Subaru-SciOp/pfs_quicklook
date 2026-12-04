@@ -58,7 +58,7 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
 
 3. **Data Selection**
 
-   - Visit selection: MultiChoice widget with search functionality (no limit on displayed options)
+   - Visit selection: MultiChoice widget with search functionality (no limit on displayed options); picking a new visit replaces the current one
    - Visit list order: Newest visits first (descending order) for easier access to recent observations
    - **Load Visit** button: Loads visit data and populates OB Code options
    - Status display: Shows current state (Ready/Loading/Loaded with fiber & OB code counts)
