@@ -22,7 +22,7 @@ from display_range import (
 )
 from loguru import logger
 from screen_resolution import refresh_on_doubletap, screen_resolution
-from spectrum_binning import bin_spectrum, error_band_patch
+from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_columns
 
 # Configure logger with INFO level
 logger.remove()  # Remove default handler
@@ -1520,6 +1520,11 @@ def build_1d_spectra_as_image(
     """
     Create a 2D image representation of all 1D spectra (similar to showAllSpectraAsImage).
 
+    The image columns lie on a uniform wavelength grid. A non-uniform pfsMerged
+    grid (m-arm visits) is resampled to its finest step by nearest neighbour,
+    see ``spectrum_binning.uniform_wavelength_columns``. Display statistics are
+    computed on the original pixels.
+
     Parameters
     ----------
     datastore : str
@@ -1558,7 +1563,6 @@ def build_1d_spectra_as_image(
         fiber_id_array = pfsMerged.fiberId
 
         n_fibers = len(fiber_id_array)
-        n_wavelength = flux_array.shape[1]
 
         logger.info(f"Creating 1D spectra image for {n_fibers} fibers")
         logger.info(f"Flux array shape: {flux_array.shape}")
@@ -1571,6 +1575,11 @@ def build_1d_spectra_as_image(
         lam0, lam1 = wavelength_array[ibar][0], wavelength_array[ibar][-1]
 
         logger.info(f"Wavelength range: {lam0:.2f} - {lam1:.2f} nm")
+
+        flux_float = flux_array.astype(np.float32)
+        stats = compute_display_stats(flux_float)
+        flux_float = flux_float[:, uniform_wavelength_columns(wavelength_array[ibar])]
+        n_wavelength = flux_float.shape[1]
 
         # Check if fiberId is continuous
         fid_min = fiber_id_array.min()
@@ -1588,7 +1597,6 @@ def build_1d_spectra_as_image(
             )
 
         # Calculate pixel size for proper centering
-        # Wavelength: assuming uniform spacing
         wavelength_step = (
             (lam1 - lam0) / (n_wavelength - 1) if n_wavelength > 1 else 1.0
         )
@@ -1601,9 +1609,6 @@ def build_1d_spectra_as_image(
         logger.info(
             f"Pixel sizes: wavelength_step={wavelength_step:.3f} nm, fiberId_step={fid_step}"
         )
-
-        flux_float = flux_array.astype(np.float32)
-        stats = compute_display_stats(flux_float)
 
         # Flip array vertically so row 0 is at the bottom, like the 2D images
         flipped_flux = np.flipud(flux_float)

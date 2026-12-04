@@ -356,7 +356,8 @@ pfs_quicklook/
 
 - Creates 2D image representation of 1D spectra (each row = one fiber)
 - vdims `flux` and `fiberId` as float32 (kdims `wavelength`, `fiber_index`); `clim` and `on_mapper("1d_image", ...)` work as in 2D
-- Returns: `screen_resolution(img, lookup_vdims=("fiberId",), sampled_kdims=("fiber_index",))`, a DynamicMap over the full-resolution image (about 2604 × 11501 pixels, 30 Mpx); the error path returns a placeholder `hv.Image`
+- Returns: `screen_resolution(img, lookup_vdims=("fiberId",), sampled_kdims=("fiber_index",))`, a DynamicMap over the full-resolution image; the error path returns a placeholder `hv.Image`
+- Columns lie on a uniform wavelength grid. A uniform pfsMerged grid (r-arm visits: 0.08 nm, 11251 pixels, about 2604 × 11251 = 29 Mpx) is used as is. A non-uniform one (m-arm visits: 0.08 / 0.045 / 0.08 nm with two 0.04 nm steps, 13293 pixels) is resampled by `spectrum_binning.uniform_wavelength_columns` to its finest step by nearest neighbour (22501 columns, about 59 Mpx). `compute_display_stats` runs on the original pixels
 - Zoomed out, each screen row shows one real fiber of the several under it, with `flux` averaged along wavelength only, so hover `fiberId` and `flux` belong to the same fiber. The other fibers appear once the view has one row per fiber
 
 #### app.py Helper Functions
