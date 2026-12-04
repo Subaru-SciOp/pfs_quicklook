@@ -120,6 +120,12 @@ ON_IMAGE = {
     "first row": (None, (0.1, 0.4)),
     "last row": (None, (SIZE - 0.7, SIZE - 0.1)),
 }
+# screen_resolution hands resample an xarray-backed image; the 1D Image samples y.
+PATHS = {
+    "array": (False, ()),
+    "xarray": (True, ()),
+    "xarray, sampled y": (True, ("y",)),
+}
 
 
 def _viewport(img, pixels):
@@ -133,19 +139,23 @@ def _viewport(img, pixels):
     return coords(pixels[0], left, right), coords(pixels[1], bottom, top)
 
 
-def _resample_viewport(grid, pixels):
+def _resample_viewport(grid, pixels, path):
     vdims, lookup, bounds = GRIDS[grid]
+    to_xarray, sampled = PATHS[path]
     img, _ = _image(vdims, bounds=bounds)
+    source = img.clone(datatype=["xarray"]) if to_xarray else img
     x_range, y_range = _viewport(img, pixels)
-    return img, x_range, y_range, resample(img, lookup, x_range, y_range, FRAME, FRAME)
+    out = resample(source, lookup, x_range, y_range, FRAME, FRAME, sampled)
+    return img, x_range, y_range, out
 
 
 @pytest.mark.parametrize(
     "pixels", [*OFF_IMAGE.values(), *ON_IMAGE.values()], ids=[*OFF_IMAGE, *ON_IMAGE]
 )
 @pytest.mark.parametrize("grid", GRIDS)
-def test_any_viewport_gives_a_non_empty_image_inside_the_source(grid, pixels):
-    img, _, _, out = _resample_viewport(grid, pixels)
+@pytest.mark.parametrize("path", PATHS)
+def test_any_viewport_gives_a_non_empty_image_inside_the_source(path, grid, pixels):
+    img, _, _, out = _resample_viewport(grid, pixels, path)
     assert [d.name for d in out.vdims] == [d.name for d in img.vdims]
     assert [d.name for d in out.kdims] == ["x", "y"]
     n_y, n_x = out.dimension_values("raw_value", flat=False).shape
@@ -158,8 +168,9 @@ def test_any_viewport_gives_a_non_empty_image_inside_the_source(grid, pixels):
 
 @pytest.mark.parametrize("pixels", ON_IMAGE.values(), ids=ON_IMAGE)
 @pytest.mark.parametrize("grid", GRIDS)
-def test_narrow_viewport_is_covered_by_the_source_pixels_under_it(grid, pixels):
-    img, x_range, y_range, out = _resample_viewport(grid, pixels)
+@pytest.mark.parametrize("path", PATHS)
+def test_narrow_viewport_is_covered_by_the_source_pixels_under_it(path, grid, pixels):
+    img, x_range, y_range, out = _resample_viewport(grid, pixels, path)
     left, bottom, right, top = out.bounds.lbrt()
     x0, x1 = x_range or img.bounds.lbrt()[::2]
     y0, y1 = y_range or img.bounds.lbrt()[1::2]
@@ -168,12 +179,16 @@ def test_narrow_viewport_is_covered_by_the_source_pixels_under_it(grid, pixels):
     ys = out.dimension_values("y", expanded=False)
     dx, dy = (right - left) / len(xs), (top - bottom) / len(ys)
     _, lookup, _ = GRIDS[grid]
+    _, sampled = PATHS[path]
     for name in (d.name for d in img.vdims):
         samples = zip(*(out.dimension_values(d) for d in ("x", "y", name)))
         for x, y, value in samples:
-            block = _block(img, name, x, y, dx, dy)
+            sel = img[x - dx / 2 : x + dx / 2, y - dy / 2 : y + dy / 2]
+            block = sel.dimension_values(name, flat=False)
             if name in lookup:
                 assert value in block
+            elif "y" in sampled:
+                assert np.isclose(value, block.mean(axis=1)).any(), (x, y, value)
             else:
                 np.testing.assert_allclose(value, block.mean())
 
