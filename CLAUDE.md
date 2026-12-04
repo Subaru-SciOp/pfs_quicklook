@@ -267,6 +267,7 @@ pfs_quicklook/
 ├── app.py                          # Main Panel web application (1,312 lines)
 ├── quicklook_core.py               # Core spectral processing functions (1,486 lines)
 ├── display_range.py                # Display-range stats and limits (numpy + astropy only, no LSST stack)
+├── screen_resolution.py            # Screen-resolution views of 4k images (xarray + holoviews + datashader, no LSST stack)
 ├── launch_app.bash                 # Environment setup and launch script
 ├── requirements.txt                # Python dependencies (Panel, etc.)
 ├── scripts/
@@ -331,9 +332,16 @@ pfs_quicklook/
 
 **`create_holoviews_from_arrays(array_results, spectrograph, range_mode, on_mapper=None)`**:
 
-- Creates one `hv.Image` per arm with a single `raw_value` vdim (plus `fiber_id`, `wavelength` with the overlay)
+- Creates one `hv.DynamicMap` per arm (from `screen_resolution`) over a full-resolution `hv.Image` with a single `raw_value` vdim (plus `fiber_id`, `wavelength` with the overlay)
 - `clim` comes from `display_limits(stats, range_mode)`
-- A plot hook calls `on_mapper(f"{arm}{spectrograph}", color_mapper, stats)` so the app can change the limits later
+- A plot hook calls `on_mapper(f"{arm}{spectrograph}", color_mapper, stats)` on every render, so the app can change the limits later
+
+**`screen_resolution(image, lookup_vdims=())`** / **`resample(image, lookup_vdims, x_range, y_range, width, height)`** ([screen_resolution.py](screen_resolution.py)):
+
+- `resample` is the pure function: the visible window of `image` at the frame size, with the same kdims and vdims. Built on HoloViews `regrid` (datashader), two calls merged into one `hv.Image`
+- Value vdims (`raw_value`) use `VALUE_AGGREGATOR = "mean"`, lookup vdims (`fiber_id`, `wavelength`) use `LOOKUP_AGGREGATOR = "first"` so they stay real source values
+- The window is first expanded outward to the source pixel edges. When it then has no more detector pixels than frame pixels, the result is the source pixels unchanged (a coordinate slice, no `regrid`)
+- `screen_resolution` wraps it in a `DynamicMap` driven by `RangeXY` and `PlotSize`, so every zoom, pan or resize resamples the full array on the server (measured per 4k image: about 16 ms without the overlay, about 77 ms with it, most of that copying the two lookup vdims out of the stacked array)
 
 **`build_1d_bokeh_figure_single_visit(datastore, base_collection, visit, fiber_ids, ylim=None)`**:
 
@@ -1215,7 +1223,8 @@ Valid fiber IDs: 1-2604
 
 2D images and the 1D Image tab share one display-range mechanism ([display_range.py](display_range.py)):
 
-- Images are sent to the browser as raw float32 values, with a linear color mapper.
+- Images are sent to the browser as raw float32 values, with a linear color mapper. The 2D images are screen-resolution views of the full-resolution arrays ([screen_resolution.py](screen_resolution.py)), resampled on every zoom or pan. The display statistics and limits still come from the full-resolution array. While zoomed out the hover Raw Value is the mean of the detector pixels under a screen pixel (NaN ignored unless the whole block is NaN), at 1:1 or closer it is the raw pixel. Fiber ID and wavelength are always those of one real pixel (`first`).
+- A re-render (zoom, pan) resets the Bokeh color limits to the `clim` opt, so `make_mapper_registrar`'s `on_mapper` sets the limits from the range selector's current value on every render. The selector widget owns the current mode.
 - `compute_display_stats()` (run in the joblib worker for 2D) gives median, sigma (astropy `mad_std`, i.e. 1.4826 × MAD), zscale limits, and finite min/max, using a ~1 Mpix strided subsample for the robust statistics and the full array for min/max.
 - Modes (`DISPLAY_RANGE_MODES`): `median ± 1σ/2σ/3σ/5σ` (default `median ± 3σ`), `zscale` (astropy `ZScaleInterval`), `minmax`.
 - `display_limits(stats, mode)` maps a mode to `(low, high)`.
