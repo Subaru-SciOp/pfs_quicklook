@@ -45,14 +45,15 @@ The script loads the LSST stack itself, so it can run from a fresh shell. It:
 1. Installs `requirements.txt` with the stack's Python (`pip install --target`), pinning every package the stack already provides to the stack's version.
 2. Removes those stack-provided packages (numpy, scipy, matplotlib, ...) from the userlib, leaving only what the stack lacks.
 3. Builds the new userlib next to the target and swaps it in. An existing userlib is kept as `<dir>.bak-YYYYmmddHHMMSS`; delete it once the app runs.
-4. Checks that `panel` loads from the userlib and `numpy` from the stack.
+4. Checks that `panel` loads from the userlib and `numpy` from the stack, and prints the versions of `numpy`, `panel`, `param`, `bokeh`, `holoviews`, and `datashader`.
 
 Do not run `pip install --target ... -r requirements.txt` directly. That copies numpy and other compiled packages into the userlib, where they shadow the stack's own copies. After a stack upgrade to a new Python version, those copies fail to import (see [Import Errors](#import-errors)).
 
 Once `LSST_PYTHON_USERLIB` is set in `.env` (step 5), the directory argument can be omitted.
 
 The required packages include:
-- `panel` - Web framework for the application
+- `panel` (1.11.2 or newer, below 2.0) - Web framework for the application
+- `param` (2.5.0 or newer, below 3.0) - Parameter library that Panel and HoloViews build on
 - `holoviews` - Interactive visualization library
 - `bokeh` - Plotting backend
 - `datashader` - Fast rasterization for large datasets

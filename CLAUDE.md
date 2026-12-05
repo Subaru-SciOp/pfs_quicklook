@@ -608,7 +608,8 @@ app_state = {
 
 **Python Packages** ([requirements.txt](requirements.txt)):
 
-- panel (web framework)
+- panel>=1.11.2,<2 (web framework; the app is tested with 1.11.2)
+- param>=2.5.0,<3 (parameter library under Panel and HoloViews; tested with 2.5.0)
 - holoviews>=1.18.0 (interactive visualization)
 - bokeh (plotting backend)
 - watchfiles (auto-reload support)
