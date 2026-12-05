@@ -420,8 +420,8 @@ This guide provides solutions to common issues you may encounter while using PFS
 **Symptom**: Visit discovery takes very long (>30 seconds)
 
 **Normal behavior**:
-- First discovery: 10-20 seconds (no cache)
-- Subsequent refreshes: <5 seconds (with cache)
+- Discovery and each refresh: usually under 1 second
+- Occasionally several seconds (6 seconds was measured once)
 
 **Solutions**:
 

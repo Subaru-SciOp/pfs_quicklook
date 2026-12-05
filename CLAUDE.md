@@ -309,8 +309,8 @@ pfs_quicklook/
 
 **`discover_visits(datastore, base_collection, obsdate_utc)`**:
 
-- Discovers available visits from Butler datastore
-- Uses Butler registry to query collections matching `base_collection/??????` pattern (6-digit visit numbers)
+- Discovers available visits from the datastore directory
+- Lists the six-digit directories of `{datastore}/{base_collection}`, one per visit. It does not query the Butler registry: `queryCollections` reads every collection of the repository (8.8 s for 64,615 collections) and slowed a concurrent Load Visit to 5-8 s (#105)
 - **Date filtering**: If `obsdate_utc` is specified, filters visits by observation date using parallel processing (max 16 cores)
 - Returns: Sorted list of visit numbers in descending order (newest first)
 - Called asynchronously on app startup and periodically for auto-refresh
@@ -1291,7 +1291,7 @@ hv.renderer('bokeh').webgl = False
 On application startup:
 
 1. Loads environment configuration from `.env` file
-2. Calls `discover_visits()` to query Butler for available visits
+2. Calls `discover_visits()` to list the visit directories of the base collection
 3. Populates visit MultiChoice widget with discovered visits
 4. If visits are found, widget is ready for selection (no default selection)
 5. If no visits are found, warning is logged and widget remains empty
