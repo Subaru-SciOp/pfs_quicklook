@@ -203,11 +203,11 @@ def get_config():
 
 # --- Widgets ---
 spectro_cbg = pn.widgets.CheckButtonGroup(
-    name="Spectrograph",
+    label="Spectrograph",
     options=[f"SM{i}" for i in range(1, 5)],
     value=[f"SM{i}" for i in range(1, 5)],
-    button_type="primary",
-    button_style="outline",
+    color="primary",
+    variant="outline",
     sizing_mode="stretch_width",
     stylesheets=[
         """
@@ -234,7 +234,7 @@ def keep_last_visit(event):
 visit_mc.param.watch(keep_last_visit, "value")
 
 obcode_mc = pn.widgets.MultiChoice(
-    name="OB Code",
+    label="OB Code",
     options=[],
     option_limit=20,
     search_option_limit=10,
@@ -242,7 +242,7 @@ obcode_mc = pn.widgets.MultiChoice(
 )
 
 fibers_mc = pn.widgets.MultiChoice(
-    name="Fiber ID",
+    label="Fiber ID",
     options=np.arange(1, 2605, dtype=int).tolist(),
     option_limit=20,
     search_option_limit=10,
@@ -250,50 +250,50 @@ fibers_mc = pn.widgets.MultiChoice(
 )
 
 btn_clear_selection = pn.widgets.Button(
-    name="Clear Selection",
-    button_type="default",
+    label="Clear Selection",
+    color="default",
     sizing_mode="stretch_width",
 )
 
-subtract_sky_chk = pn.widgets.Checkbox(name="Sky subtraction", value=True)
+subtract_sky_chk = pn.widgets.Checkbox(label="Sky subtraction", value=True)
 detmap_overlay_switch = pn.widgets.Switch(
-    name="Detector Map Overlay",
+    label="Detector Map Overlay",
     value=True,
     sizing_mode="stretch_width",
     align=("start", "center"),  # Horizontal: left, Vertical: center
 )
 
-btn_load_data = pn.widgets.Button(name="Load Visit", button_type="primary")
+btn_load_data = pn.widgets.Button(label="Load Visit", color="primary")
 btn_plot_2d = pn.widgets.Button(
-    name="Show 2D Images (Optional, Slow)",
-    button_type="primary",
+    label="Show 2D Images (Optional, Slow)",
+    color="primary",
     disabled=True,
     sizing_mode="stretch_width",
 )
 btn_plot_1d_image = pn.widgets.Button(
-    name="Show 1D Spectra Image",
-    button_type="primary",
+    label="Show 1D Spectra Image",
+    color="primary",
     disabled=True,
     sizing_mode="stretch_width",
 )
 btn_plot_1d = pn.widgets.Button(
-    name="Show 1D Spectra",
-    button_type="primary",
+    label="Show 1D Spectra",
+    color="primary",
     disabled=True,
     sizing_mode="stretch_width",
 )
-btn_reset = pn.widgets.Button(name="Reset", sizing_mode="stretch_width")
+btn_reset = pn.widgets.Button(label="Reset", sizing_mode="stretch_width")
 
 # Help/Documentation buttons
 btn_github = pn.widgets.Button(
-    name="GitHub Repository",
-    button_type="primary",
+    label="GitHub Repository",
+    color="primary",
     icon="brand-github",
     sizing_mode="stretch_width",
 )
 btn_user_guide = pn.widgets.Button(
-    name="User Guide on GitHub",
-    button_type="primary",
+    label="User Guide on GitHub",
+    color="primary",
     icon="book-2",
     sizing_mode="stretch_width",
 )
@@ -323,27 +323,27 @@ pane_pfsconfig = pn.Column(sizing_mode="scale_width")
 pane_2d = pn.Column(sizing_mode="scale_width")
 pane_1d = pn.Column(min_height=550, sizing_mode="scale_width")
 bin_1d_sel = pn.widgets.RadioButtonGroup(
-    name="Binning (pixels)",
+    label="Binning (pixels)",
     options={"1 (none)": 1, "3": 3, "5": 5, "10": 10},
     value=1,
-    button_type="primary",
-    button_style="outline",
+    color="primary",
+    variant="outline",
     align="center",
 )
 range_2d_sel = pn.widgets.RadioButtonGroup(
-    name="Display range",
+    label="Display range",
     options=DISPLAY_RANGE_MODES,
     value=DEFAULT_DISPLAY_RANGE,
-    button_type="primary",
-    button_style="outline",
+    color="primary",
+    variant="outline",
     align="center",
 )
 range_1d_image_sel = pn.widgets.RadioButtonGroup(
-    name="Display range",
+    label="Display range",
     options=DISPLAY_RANGE_MODES,
     value=DEFAULT_DISPLAY_RANGE,
-    button_type="primary",
-    button_style="outline",
+    color="primary",
+    variant="outline",
     align="center",
 )
 pane_1d_image = pn.Column(sizing_mode="scale_width")
