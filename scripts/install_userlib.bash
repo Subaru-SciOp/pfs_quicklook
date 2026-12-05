@@ -51,11 +51,11 @@ PYTHONPATH="$STAGE:$PYTHONPATH" python - "$STAGE" <<'PY'
 import sys
 from pathlib import Path
 
-import bokeh, datashader, holoviews, numpy, panel
+import bokeh, datashader, holoviews, numpy, panel, param
 
 stage = Path(sys.argv[1])
 assert not Path(numpy.__file__).is_relative_to(stage), "numpy must come from the stack"
-for mod in (numpy, panel, bokeh, holoviews, datashader):
+for mod in (numpy, panel, param, bokeh, holoviews, datashader):
     print(f"{mod.__name__:<11} {mod.__version__:<8} {Path(mod.__file__).parent}")
 PY
 

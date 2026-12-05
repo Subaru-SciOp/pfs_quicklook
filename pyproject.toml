@@ -41,7 +41,8 @@ classifiers = [
 ]
 
 dependencies = [
-    "panel",
+    "panel>=1.11.2,<2",
+    "param>=2.5.0,<3",
     "holoviews[recommended]>=1.18.0",
     "bokeh",
     "watchfiles",
