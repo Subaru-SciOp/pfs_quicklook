@@ -361,12 +361,6 @@ pfs_quicklook/
 
 #### app.py Helper Functions
 
-**`show_notification_on_next_tick(message, notification_type, duration)`**:
-
-- Schedules notification display with 75ms delay using `add_timeout_callback()`
-- Applied to notifications that occur after widget state changes
-- PR #76 added the delay on the theory that notifications sent in the same tick displace each other. On Panel 1.11.2 they do not: toasts sent in one tick all stay for their duration, with or without the delay (#79). The helper is unchanged since then
-
 **Notification script patch** (module level, after `pn.extension`):
 
 - Panel 1.5.5 to at least 1.11.2 does not declare the loop variable in `NotificationArea._scripts["notifications"]` (`for (notification of ...)`), so the timers of all toasts share one variable. When any toast expires, the newest toast is dismissed. Before the patch, a 3000 ms warning shown 2.65 s after "Updating visit list..." stayed for 351 ms
