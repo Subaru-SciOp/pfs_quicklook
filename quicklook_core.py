@@ -286,18 +286,14 @@ def discover_visits(
     )
 
     try:
-        # Create Butler with wildcard collection pattern to search all subcollections
-        # The actual data is stored in base_collection/visit subdirectories
-        butler = Butler(datastore, writeable=False)
-
-        # Query for pfsConfig datasets to find available visits
-        # collection name is like "u/obsproc/s25a/20250520b/123456" for onsite processing
-        collections = butler.registry.queryCollections(
-            os.path.join(base_collection, "??????")
-        )
-
-        # Extract visit numbers and convert to integers
-        all_visits = [int(coll.split("/")[-1]) for coll in collections]
+        # The registry has the same visits as collections, but queryCollections reads
+        # every collection of the repository to match them and starves the other
+        # threads while it does (#105).
+        all_visits = [
+            int(name)
+            for name in os.listdir(os.path.join(datastore, base_collection))
+            if len(name) == 6 and name.isdigit()
+        ]
 
         # Separate cached and new visits
         cached_valid_visits = []
