@@ -35,12 +35,8 @@ If you're installing, configuring, or maintaining PFS QuickLook:
 
 ### For Developers
 
-- **[CLAUDE.md](../CLAUDE.md)** - Technical documentation
-  - Project architecture and code organization
-  - Development roadmap and completed features
-  - Performance optimization details
-  - Code metrics and design decisions
-  - API documentation
+- **[CLAUDE.md](../CLAUDE.md)** - Notes for developers: constraints, conventions, and how to run the tests
+- **[Roadmap](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133)** - Open items and ideas, tracked in GitHub issue #133
 
 ## Quick Links
 
@@ -86,7 +82,7 @@ All screenshots referenced in the documentation are located in [`img/`](img/) di
 ### Development
 
 - **Repository**: <https://github.com/Subaru-SciOp/pfs_quicklook>
-- **Technical Docs**: [CLAUDE.md](../CLAUDE.md)
+- **Developer notes**: [CLAUDE.md](../CLAUDE.md)
 - **Original Notebook**: [check_quick_reduction_data.ipynb](../legacy/check_quick_reduction_data.ipynb)
 
 ## Documentation Maintenance
