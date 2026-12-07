@@ -19,7 +19,7 @@ from panel.io.state import set_curdoc
 
 import quicklook_core as qc
 from bokeh.models import GlyphRenderer, HoverTool
-from fiber_marks import MARK_OFFSET, MAX_MARKED_FIBERS, mark_lines, thin_traces
+from fiber_marks import MARK_OFFSET, MAX_MARKED_FIBERS, thin_traces
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
 BASE = "u/obsproc/s26b/20261029a"
@@ -1039,7 +1039,7 @@ def test_the_marks_do_not_change_the_hover_or_the_image():
     image = arm_result(1, "b")
     plain = hv.render(qc.create_arm_view(image))
     with_marks = hv.render(
-        qc.create_arm_view(image, on_marks=lambda key, source, traces: mark_lines(traces, [2]))
+        qc.create_arm_view(image, on_marks=lambda key, draw: draw([2]))
     )
 
     def hover_and_image(figure):
@@ -1074,7 +1074,7 @@ def test_showing_the_images_again_leaves_no_stale_marks_in_the_registry(
     app, monkeypatch
 ):
     show_marked_2d(app, monkeypatch, spectrographs=(1, 2))
-    registry = app.ns["get_session_state"]()["fiber_marks"]
+    registry = app.ns["get_session_state"]()["fiber_marks"]["2d"]
     assert sorted(registry) == ["b1", "b2", "r1", "r2"]
 
     app.ns["spectro_cbg"].value = [1]
@@ -1084,12 +1084,25 @@ def test_showing_the_images_again_leaves_no_stale_marks_in_the_registry(
     assert sorted(registry) == ["b1", "r1"]
 
 
+def test_clearing_the_marks_of_one_group_keeps_the_other_group(app):
+    state = app.ns["get_session_state"]()["fiber_marks"]
+    state["2d"]["b1"] = state["1d_image"]["1d_image"] = lambda fiber_ids: None
+
+    app.ns["clear_fiber_marks"]("2d")
+
+    assert state == {"2d": {}, "1d_image": {"1d_image": state["1d_image"]["1d_image"]}}
+
+    app.ns["clear_fiber_marks"]()
+
+    assert state == {"2d": {}, "1d_image": {}}
+
+
 def test_loading_a_visit_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
     show_marked_2d(app, monkeypatch)
 
     load(app, OTHER_VISIT)
 
-    assert app.ns["get_session_state"]()["fiber_marks"] == {}
+    assert app.ns["get_session_state"]()["fiber_marks"] == {"2d": {}, "1d_image": {}}
 
 
 def test_reset_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
@@ -1097,7 +1110,7 @@ def test_reset_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
 
     app.ns["reset_app"]()
 
-    assert app.ns["get_session_state"]()["fiber_marks"] == {}
+    assert app.ns["get_session_state"]()["fiber_marks"] == {"2d": {}, "1d_image": {}}
 
 
 def test_marks_follow_a_selection_made_from_another_thread(app, monkeypatch):

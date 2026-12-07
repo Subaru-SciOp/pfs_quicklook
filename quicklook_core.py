@@ -22,7 +22,7 @@ from display_range import (
     compute_display_stats,
     display_limits,
 )
-from fiber_marks import FiberTraces, thin_traces
+from fiber_marks import FiberTraces, mark_lines, thin_traces
 from loguru import logger
 from screen_resolution import refresh_on_doubletap, screen_resolution
 from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_columns
@@ -800,7 +800,11 @@ def _fiber_marks_hook(on_marks, key, traces):
         if fig.select_one({"name": "fiber_marks"}) is not None:
             return
         source = ColumnDataSource(data={"xs": [], "ys": []})
-        source.data = on_marks(key, source, traces)
+
+        def draw(fiber_ids):
+            source.data = mark_lines(traces, fiber_ids)
+
+        on_marks(key, draw)
         fig.multi_line(
             "xs",
             "ys",
@@ -840,11 +844,11 @@ def create_arm_view(
         Called as ``on_mapper(key, color_mapper, stats)`` when the plot is
         rendered, with ``key = f"{arm}{spectrograph}"``.
     on_marks : callable, optional
-        Called as ``on_marks(key, source, traces)`` when the plot is first
-        rendered, with the same key. ``source`` is the data source of the
-        lines that mark fibers on the image, and ``traces`` the ``FiberTraces``
-        of the arm. It returns the lines to draw first, as ``mark_lines``
-        does. Nothing is drawn without it, or if the image has no traces.
+        Called as ``on_marks(key, draw)`` when the plot is first rendered,
+        with the same key. ``draw(fiber_ids)`` replaces the lines that mark
+        the traces of those fibers on the image, as ``mark_lines`` builds
+        them. Call it once for the first marks, and again to move them.
+        Nothing is drawn without ``on_marks``, or if the image has no traces.
 
     Returns
     -------
