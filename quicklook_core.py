@@ -1213,12 +1213,15 @@ class Spectra1DPlot:
         Mask bits excluding a pixel from binning
     visit : int
         Visit number
+    skipped_fiber_ids : list of int
+        Requested fibers that pfsMerged has no spectrum for
     """
 
     figure: bokeh_figure
     traces: list[FiberTrace]
     mask_flags: int
     visit: int
+    skipped_fiber_ids: list[int]
 
     def apply_binning(self, bin_size: int) -> None:
         """Rebin every line and band and show the bin size in the title
@@ -1270,7 +1273,9 @@ def build_1d_bokeh_figure_single_visit(
     visit : int
         Visit number
     fiber_ids : list of int
-        Fiber IDs to display
+        Fiber IDs to display. A fiber without a spectrum in pfsMerged (for
+        example an engineering fiber) is skipped and listed in
+        ``skipped_fiber_ids`` of the result.
     ylim : tuple of float, optional
         Y-axis limits as (ymin, ymax). If None (default), automatically
         calculates limits from the raw (unbinned) pixels using a
@@ -1282,10 +1287,24 @@ def build_1d_bokeh_figure_single_visit(
     -------
     Spectra1DPlot
         Figure plus per-fiber data; call ``apply_binning`` to rebin it
+
+    Raises
+    ------
+    ValueError
+        If pfsMerged has no spectrum for any of ``fiber_ids``
     """
     b = get_butler(datastore, base_collection, visit)
     pfsConfig = b.get("pfsConfig", visit=visit)
     pfsMerged = b.get("pfsMerged", visit=visit)
+
+    with_spectrum = {int(fid) for fid in pfsMerged.fiberId}
+    skipped_fiber_ids = [fid for fid in fiber_ids if fid not in with_spectrum]
+    fiber_ids = [fid for fid in fiber_ids if fid in with_spectrum]
+    if not fiber_ids:
+        raise ValueError(
+            f"None of the {len(skipped_fiber_ids)} selected fibers has a spectrum "
+            f"in pfsMerged of visit {visit}"
+        )
 
     # Get mask flags for bad pixel identification
     # Following the original notebook approach: exclude NO_DATA, SAT, BAD, CR pixels
@@ -1427,7 +1446,13 @@ def build_1d_bokeh_figure_single_visit(
     p.y_range.start = ylim[0]
     p.y_range.end = ylim[1]
 
-    plot = Spectra1DPlot(figure=p, traces=traces, mask_flags=mask_flags, visit=visit)
+    plot = Spectra1DPlot(
+        figure=p,
+        traces=traces,
+        mask_flags=mask_flags,
+        visit=visit,
+        skipped_fiber_ids=skipped_fiber_ids,
+    )
     plot.apply_binning(bin_size)
     return plot
 

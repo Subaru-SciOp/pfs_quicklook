@@ -4,7 +4,6 @@
 import threading
 import time
 
-import numpy as np
 import panel as pn
 from bokeh.models.widgets.tables import NumberFormatter
 from loguru import logger
@@ -240,9 +239,12 @@ obcode_mc = pn.widgets.MultiChoice(
     sizing_mode="stretch_width",
 )
 
+# Offered until a visit is loaded; Load Visit narrows the options to its fibers
+ALL_FIBER_IDS = list(range(1, 2605))
+
 fibers_mc = pn.widgets.MultiChoice(
     label="Fiber ID",
-    options=np.arange(1, 2605, dtype=int).tolist(),
+    options=ALL_FIBER_IDS,
     option_limit=20,
     search_option_limit=10,
     sizing_mode="stretch_width",
@@ -710,6 +712,7 @@ def load_data_callback(event=None):
         obcode_mc.options = sorted(obcode_to_fibers.keys())
         obcode_mc.value = []  # Clear selection
         fibers_mc.value = []  # Clear selection
+        fibers_mc.options = sorted(fiber_to_obcode)
         state["programmatic_update"] = False
 
         num_fibers = len(pfsConfig.fiberId)
@@ -1218,6 +1221,15 @@ def plot_2d_callback(event=None):
         logger.info(f"Show 2D Images completed in {elapsed_time:.2f} seconds")
 
 
+def describe_fibers(fiber_ids, limit=10):
+    """``fiber 1``, or the count and the first ``limit`` IDs: ``3 fibers (1, 45, 92)``."""
+    if len(fiber_ids) == 1:
+        return f"fiber {fiber_ids[0]}"
+    shown = ", ".join(str(fid) for fid in fiber_ids[:limit])
+    more = ", ..." if len(fiber_ids) > limit else ""
+    return f"{len(fiber_ids)} fibers ({shown}{more})"
+
+
 def plot_1d_callback(event=None):
     """Create 1D plot using Bokeh
 
@@ -1282,11 +1294,20 @@ def plot_1d_callback(event=None):
             bokeh_pane,
         ]
         status_text.object = f"**1D plot created for visit {visit}**"
+        skipped = plot_1d.skipped_fiber_ids
+        if skipped:
+            pn.state.notifications.warning(
+                f"No spectrum in pfsMerged, not plotted: {describe_fibers(skipped)}",
+                duration=6000,
+            )
+            logger.warning(f"Visit {visit}: no pfsMerged spectrum for fibers {skipped}")
         pn.state.notifications.success("1D plot created", duration=2000)
 
+        plotted = [t.fiber_id for t in plot_1d.traces]
         log_md.object = f"""**1D plot created**
 - visit: {visit}
-- fibers: {len(fibers)} selected ({fibers[:10]}{'...' if len(fibers) > 10 else ''})
+- fibers plotted: {describe_fibers(plotted)}
+- fibers without a spectrum (not plotted): {describe_fibers(skipped) if skipped else 'none'}
 - bin size: {bin_size} px
 """
     except Exception as e:
@@ -1462,6 +1483,7 @@ def reset_app(event=None):
     obcode_mc.options = []
     obcode_mc.value = []
     fibers_mc.value = []
+    fibers_mc.options = ALL_FIBER_IDS
 
 
 # --- Asynchronous visit discovery ---
