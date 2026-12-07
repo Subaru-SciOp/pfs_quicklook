@@ -71,7 +71,7 @@ def get_session_state():
             "plot_1d": None,
             # {group: {image_key: (LinearColorMapper, DisplayStats)}}
             "color_mappers": {"2d": {}, "1d_image": {}},
-            "visit_discovery": {"status": None, "result": None, "error": None},
+            "visit_discovery_thread": None,
             "config": {  # Session-specific configuration
                 "datastore": None,
                 "base_collection": None,
@@ -1420,25 +1420,26 @@ def reset_app(event=None):
 
 
 # --- Asynchronous visit discovery ---
-def get_visit_discovery_state():
-    """Get or create visit discovery state for current session
+def discover_visits_in_thread(
+    doc, discover, deliver, datastore, base_collection, obsdate_utc
+):
+    """Discover the visits and hand the outcome to the session's document
 
-    Returns
-    -------
-    dict
-        Visit discovery state with keys: 'status', 'result', 'error'
-    """
-    state = get_session_state()
-    return state["visit_discovery"]
-
-
-def discover_visits_worker(state_dict, datastore, base_collection, obsdate_utc):
-    """Worker function that runs in background thread
+    Target of the background thread. Bokeh clears the globals of this module
+    when the session ends, and the thread can still be running then, so every
+    name this function uses is an argument.
 
     Parameters
     ----------
-    state_dict : dict
-        Dictionary reference to store results (passed from main thread)
+    doc : bokeh.document.Document
+        Document of the session that asked for the visits
+    discover : callable
+        Called as ``discover(datastore, base_collection, obsdate_utc)``. The
+        app passes ``discover_visits``.
+    deliver : callable
+        Run on the document's next tick as ``deliver(visits, error)``, unless
+        the session has ended. ``visits`` is the list of visits, or None if
+        the discovery raised ``error``.
     datastore : str
         Path to Butler datastore
     base_collection : str
@@ -1446,143 +1447,106 @@ def discover_visits_worker(state_dict, datastore, base_collection, obsdate_utc):
     obsdate_utc : str
         Observation date in UTC (YYYY-MM-DD format)
     """
-    start_time = time.time()
-
     try:
-        logger.info(f"Starting visit discovery for date: {obsdate_utc}")
-        state_dict["status"] = "running"
-
-        discovered_visits = discover_visits(datastore, base_collection, obsdate_utc)
-
-        elapsed_time = time.time() - start_time
-
-        # Store results
-        if discovered_visits:
-            state_dict["status"] = "success"
-            state_dict["result"] = discovered_visits
-            logger.info(
-                f"Visit discovery completed in {elapsed_time:.2f} seconds: "
-                f"Loaded {len(discovered_visits)} visits"
-            )
-        else:
-            state_dict["status"] = "no_data"
-            logger.warning(
-                f"Visit discovery completed in {elapsed_time:.2f} seconds: "
-                f"No visits discovered. Visit list will be empty."
-            )
-
-    except Exception as e:
-        elapsed_time = time.time() - start_time
-        logger.error(f"Visit discovery failed after {elapsed_time:.2f} seconds: {e}")
-        state_dict["status"] = "error"
-        state_dict["error"] = str(e)
+        visits, error = discover(datastore, base_collection, obsdate_utc), None
+    except Exception as exc:
+        visits, error = None, exc
+    try:
+        doc.add_next_tick_callback(lambda: deliver(visits, error))
+    except AttributeError:
+        # Document.destroy deletes the callback lists, so scheduling on an
+        # ended session raises AttributeError.
+        pass
 
 
-def check_visit_discovery():
-    """Check if background visit discovery is complete and update widget
+def show_discovered_visits(visits, error):
+    """Show the outcome of a visit discovery in the visit selector
 
-    Periodic callback that checks visit discovery status and updates
-    the visit MultiChoice widget when complete.
-
-    Returns
-    -------
-    bool
-        True to continue periodic checking, False to stop
+    Parameters
+    ----------
+    visits : list of int or None
+        Discovered visits, newest first. None if the discovery failed.
+    error : Exception or None
+        What the discovery raised, if it failed
     """
-    state = get_visit_discovery_state()
-    status = state.get("status")
-
-    if status == "success":
-        discovered_visits = state["result"]
-        old_count = len(visit_mc.options) if visit_mc.options else 0
-        new_count = len(discovered_visits) if discovered_visits else 0
-
-        # Update widget
-        visit_mc.options = discovered_visits
-        visit_mc.placeholder = "Select a visit..."
+    if error is not None:
+        logger.error(f"Visit discovery failed: {error}")
+        visit_mc.placeholder = "Error loading visits"
         visit_mc.disabled = False
+        pn.state.notifications.error(
+            f"Failed to discover visits: {error}", duration=5000
+        )
+        return
 
-        # Preserve user's selection if valid
-        if visit_mc.value and discovered_visits:
-            current_selection = list(visit_mc.value)
-            if not all(v in discovered_visits for v in current_selection):
-                visit_mc.value = []
-
-        if old_count == 0:
-            pn.state.notifications.success(f"Found {new_count} visits", duration=2000)
-            logger.info(f"Initial visit discovery: {new_count} visits")
-        elif new_count > old_count:
-            pn.state.notifications.success(
-                f"Found {new_count - old_count} new visit(s) (total: {new_count})",
-                duration=2000,
-            )
-            logger.info(
-                f"Visit list updated: +{new_count - old_count} visits (total: {new_count})"
-            )
-        else:
-            logger.info(f"Visit list refreshed: {new_count} visits (no changes)")
-
-        # Reset and stop
-        state.update({"status": None, "result": None})
-        return False
-
-    elif status == "no_data":
+    if not visits:
+        logger.warning("No visits discovered. Visit list will be empty.")
         visit_mc.options = []
         visit_mc.value = []
         visit_mc.placeholder = "No visits found"
         visit_mc.disabled = False
-
         pn.state.notifications.warning(
             "No visits found for the specified date", duration=3000
         )
+        return
 
-        state.update({"status": None})
-        return False
+    old_count = len(visit_mc.options)
+    new_count = len(visits)
 
-    elif status == "error":
-        visit_mc.placeholder = "Error loading visits"
-        visit_mc.disabled = False
+    visit_mc.options = visits
+    visit_mc.placeholder = "Select a visit..."
+    visit_mc.disabled = False
+    if not all(visit in visits for visit in visit_mc.value):
+        visit_mc.value = []
 
-        pn.state.notifications.error(
-            f"Failed to discover visits: {state['error']}", duration=5000
+    if old_count == 0:
+        pn.state.notifications.success(f"Found {new_count} visits", duration=2000)
+        logger.info(f"Initial visit discovery: {new_count} visits")
+    elif new_count > old_count:
+        pn.state.notifications.success(
+            f"Found {new_count - old_count} new visit(s) (total: {new_count})",
+            duration=2000,
         )
+        logger.info(
+            f"Visit list updated: +{new_count - old_count} visits (total: {new_count})"
+        )
+    else:
+        logger.info(f"Visit list refreshed: {new_count} visits (no changes)")
 
-        state.update({"status": None, "error": None})
-        return False
 
-    # Still running
-    return True
+def start_visit_discovery():
+    """Discover the visits of the session's observation date in a background thread
+
+    The thread hands its outcome to ``show_discovered_visits``.
+    """
+    datastore, base_collection, obsdate_utc, _ = get_config()
+    thread = threading.Thread(
+        target=discover_visits_in_thread,
+        args=(
+            pn.state.curdoc,
+            discover_visits,
+            show_discovered_visits,
+            datastore,
+            base_collection,
+            obsdate_utc,
+        ),
+        daemon=True,
+    )
+    get_session_state()["visit_discovery_thread"] = thread
+    thread.start()
 
 
 def trigger_visit_refresh():
-    """Trigger a background visit refresh
+    """Refresh the visit list unless a discovery is still running
 
-    Called periodically if auto-refresh is enabled. Starts background
-    thread and periodic callback to update visit list.
-
-    Notes
-    -----
-    Only runs if no discovery is already in progress.
+    Called periodically if auto-refresh is enabled.
     """
-    state = get_visit_discovery_state()
+    thread = get_session_state()["visit_discovery_thread"]
+    if thread is not None and thread.is_alive():
+        return
 
-    if state.get("status") != "running":
-        logger.info("Auto-refreshing visit list...")
-        pn.state.notifications.info("Updating visit list...", duration=3000)
-
-        # Get session configuration
-        datastore, base_collection, obsdate_utc, _ = get_config()
-
-        thread = threading.Thread(
-            target=discover_visits_worker,
-            args=(state, datastore, base_collection, obsdate_utc),
-            daemon=True,
-        )
-        thread.start()
-
-        # Note: check_visit_discovery is already registered as a periodic callback
-        # in on_session_created(). It will automatically check this state and
-        # stop when the discovery is complete (returns False).
+    logger.info("Auto-refreshing visit list...")
+    pn.state.notifications.info("Updating visit list...", duration=3000)
+    start_visit_discovery()
 
 
 # --- Session initialization ---
@@ -1591,10 +1555,6 @@ def on_session_created():
 
     Reloads configuration from .env file, initializes session state,
     and starts background visit discovery. Sets up auto-refresh if enabled.
-
-    Notes
-    -----
-    Registered via pn.state.onload() to run on each session start.
     """
     datastore, base_collection, obsdate_utc, refresh_interval = reload_config()
     logger.info(
@@ -1602,7 +1562,6 @@ def on_session_created():
         f"OBSDATE_UTC={obsdate_utc}, VISIT_REFRESH_INTERVAL={refresh_interval}s"
     )
 
-    # Initialize session state and store configuration
     session_state = get_session_state()
     session_state["config"] = {
         "datastore": datastore,
@@ -1611,7 +1570,6 @@ def on_session_created():
         "refresh_interval": refresh_interval,
     }
 
-    # Update sidebar info text with session-specific configuration
     config_info_text.object = (
         f"**Datastore:** {datastore}<br>"
         f"**Base collection:** {base_collection}<br>"
@@ -1620,26 +1578,13 @@ def on_session_created():
 
     pn.state.notifications.info("Configuration reloaded from .env file", duration=3000)
 
-    # Reset visit widget to loading state
     visit_mc.placeholder = "Loading visits..."
     visit_mc.disabled = True
     visit_mc.options = []
     visit_mc.value = []
 
-    # Get session-specific state
-    state = get_visit_discovery_state()
-
-    # Start initial visit discovery in background thread
     logger.info("Starting initial visit discovery for this session...")
-    thread = threading.Thread(
-        target=discover_visits_worker,
-        args=(state, datastore, base_collection, obsdate_utc),
-        daemon=True,
-    )
-    thread.start()
-
-    pn.state.add_periodic_callback(check_visit_discovery, period=500)
-    logger.info("Registered visit discovery callback for this session")
+    start_visit_discovery()
 
     if refresh_interval > 0:
         pn.state.add_periodic_callback(
@@ -1650,7 +1595,6 @@ def on_session_created():
         )
 
 
-# Register the callback to run on each session start
 pn.state.onload(on_session_created)
 
 

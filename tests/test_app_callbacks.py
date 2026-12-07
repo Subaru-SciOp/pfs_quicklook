@@ -1,6 +1,7 @@
 import gc
 import runpy
 import threading
+import time
 import weakref
 from pathlib import Path
 from types import SimpleNamespace
@@ -117,7 +118,7 @@ def app(monkeypatch, butlers):
             type(pn.state), "notifications", property(lambda self: toasts)
         )
         ns["visit_mc"].options = [VISIT, OTHER_VISIT]
-        yield SimpleNamespace(ns=ns, toasts=toasts.shown)
+        yield SimpleNamespace(ns=ns, doc=doc, toasts=toasts.shown)
 
 
 def load(app, visit):
@@ -203,12 +204,21 @@ def add_visits(datastore, *visits):
         (datastore / BASE / str(visit) / timestamp).mkdir(parents=True)
 
 
-def discover(app, datastore):
-    state = app.ns["get_session_state"]()
-    app.ns["discover_visits_worker"](
-        state["visit_discovery"], str(datastore), BASE, DATE
+def use_datastore(app, datastore):
+    app.ns["get_session_state"]()["config"].update(
+        datastore=str(datastore), base_collection=BASE, obsdate_utc=DATE
     )
-    app.ns["check_visit_discovery"]()
+
+
+def discover(app, datastore):
+    use_datastore(app, datastore)
+    app.ns["start_visit_discovery"]()
+    deadline = time.monotonic() + 10
+    while not app.doc.session_callbacks:
+        assert time.monotonic() < deadline, "the discovery handed nothing over"
+        time.sleep(0.01)
+    for scheduled in app.doc.session_callbacks:
+        scheduled.callback()
 
 
 def test_the_first_discovery_fills_the_visit_list(app, tmp_path):
@@ -290,9 +300,7 @@ def test_a_refresh_does_not_start_while_a_discovery_runs(app, tmp_path, monkeypa
 
     app_globals = app.ns["trigger_visit_refresh"].__globals__
     monkeypatch.setitem(app_globals, "discover_visits", slow_discover_visits)
-    app.ns["get_session_state"]()["config"].update(
-        datastore=str(tmp_path), base_collection=BASE, obsdate_utc=DATE
-    )
+    use_datastore(app, tmp_path)
 
     app.ns["trigger_visit_refresh"]()
     assert started.wait(timeout=10)
@@ -301,3 +309,19 @@ def test_a_refresh_does_not_start_while_a_discovery_runs(app, tmp_path, monkeypa
 
     assert len(calls) == 1
     assert app.toasts == [("info", "Updating visit list...")]
+
+
+def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
+    def session(event):
+        pass
+
+    ended = Document()
+    ended.on_change(session)
+    ended.destroy(session)
+    delivered = []
+
+    app.ns["discover_visits_in_thread"](
+        ended, lambda *config: [VISIT], delivered.append, "datastore", BASE, DATE
+    )
+
+    assert delivered == []
