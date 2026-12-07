@@ -31,20 +31,25 @@ Before creating 2D images, you must:
    - You can deselect any spectrograph you don't need
    - **Tip**: Selecting fewer spectrographs reduces processing time
 
-2. **Click "Show 2D Images" Button**:
+2. **Set the Detector Map Overlay switch**:
 
-   - Button is enabled after loading visit data
+   - The switch is on by default
+   - When it is on, the hover tooltip also shows the Fiber ID and the wavelength of each pixel
+   - The switch takes effect at the next click on "Show 2D Images"
+
+3. **Click "Show 2D Images (Optional, Slow)" Button**:
+
+   - Button is enabled after loading visit data, if `pfsMerged` exists for the visit
    - Application begins processing images
    - Progress indicated in status display
 
-3. **Wait for Processing**:
+4. **Wait for Processing**:
 
    - Processing time varies based on number of selected spectrographs and arms
    - Typically 30-60 seconds for all selected spectrographs
-   - UI remains responsive during processing
-   - You can continue working in other tabs
+   - All buttons are disabled until processing ends
 
-4. **View Results**:
+5. **View Results**:
    - Application automatically switches to the **2D Images** tab
    - Images appear in tabbed layout (one tab per spectrograph)
 
@@ -67,8 +72,8 @@ Within each spectrograph tab, arms are arranged **horizontally** (side-by-side):
 
 **Typical arrangement**:
 
-- **Blue arm** (b) - **Red arm** (r) - **NIR arm** (n)
-  - Or: **Blue arm** (b) - **Medium-resolution red arm** (m) - **NIR arm** (n)
+- **Blue** (b) - **Red** (r) - **NIR** (n)
+  - Or: **Blue** (b) - **Medium-Red** (m) - **NIR** (n)
 
 The application automatically determines the arrangement based on available data.
 
@@ -78,7 +83,8 @@ If data for certain arms is not available:
 
 - Only existing arms are displayed (no blank placeholders)
 - An informational note appears below the plots indicating which arms are missing
-- Example: "Note: Medium-resolution red arm (m) not available for SM1"
+- Example: "Note: Medium-Red arm(s) not available for this visit"
+- An arm that could not be processed is named in a second note, for example "Error loading Red: ..."
 
 ## Display Range
 
@@ -94,16 +100,18 @@ All modes are linear. Changing the selection does not re-read data or resend the
 
 Each 2D image plot provides interactive controls through the Bokeh toolbar:
 
-### Pan
-
-- **Action**: Click and drag on the image
-- **Use**: Move around the image to examine different regions
+The toolbar has these tools: pan, box zoom, wheel zoom, undo, redo, reset, save, and hover. Box zoom is the active drag tool.
 
 ### Zoom
 
-- **Wheel Zoom**: Scroll mouse wheel to zoom in/out
-- **Box Zoom**: Click and drag to select a region to zoom into
-- **Zoom In/Out Buttons**: Click toolbar buttons for fixed zoom steps
+- **Box Zoom**: Click and drag to select a region to zoom into. This is the default drag tool
+- **Wheel Zoom**: Scroll mouse wheel over the image to zoom in/out. If the page scrolls instead, click the image first, or click the wheel zoom button in the toolbar
+- **Undo/Redo**: Step back or forward through zoom and pan changes
+
+### Pan
+
+- **Action**: Click the pan button in the toolbar, then drag the image
+- **Use**: Move around the image to examine different regions
 
 ### Hover
 
@@ -130,12 +138,6 @@ Thin features such as a single hot pixel can be averaged away while zoomed out. 
 
 - **Action**: Click the save button in the toolbar
 - **Effect**: Downloads image as PNG file
-
-### Other Tools
-
-- **Box Select**: Select a region (for future features)
-- **Wheel Zoom**: Enable/disable wheel zoom
-- **Help**: Show help for interactive tools
 
 ## What to Look For
 
@@ -214,7 +216,7 @@ When you click "Show 2D Images", the application:
 
 1. **Retrieves data products** from Butler datastore:
 
-   - `pfsConfig` - Fiber configuration
+   - `pfsConfig` - Fiber configuration, already read by Load Visit
    - `calexp` - Calibrated exposures
    - `detectorMap` - Detector mapping
    - `pfsArm` - Extracted 1D spectra
@@ -227,9 +229,9 @@ When you click "Show 2D Images", the application:
    - Reconstructs 2D sky image from fiber traces
    - Subtracts from calibrated exposure
 
-3. **Applies scaling**:
+3. **Sets the color range**:
 
-   - Automatic scaling for optimal display
+   - Uses the **Display range** selection (default: median ± 3σ), see [Display Range](#display-range)
 
 4. **Creates interactive plots**:
    - HoloViews Image objects with Bokeh backend
@@ -240,10 +242,8 @@ When you click "Show 2D Images", the application:
 
 For performance:
 
-- Multiple spectrographs processed in parallel
-- Multiple arms within each spectrograph processed in parallel
-- Maximum parallelization: up to 16 images simultaneously
-- Utilizes all available CPU cores
+- Every (spectrograph, arm) pair is one task, and all tasks run in one parallel pool
+- The pool runs up to 16 tasks at once, which covers 4 spectrographs × 4 arms
 
 ## Troubleshooting
 
@@ -253,9 +253,9 @@ For performance:
 
 **Solutions**:
 
-1. Check the **Log tab** for error messages
+1. Read the error toast ("Failed to show 2D image: ..."). The same text appears in the 2D Images tab. The Log tab does not show errors
 2. Verify all required data products exist in Butler datastore
-3. Check for error notifications (toast messages)
+3. Read the notes below the images for arms that are missing or failed
 4. Try reloading visit data and plotting again
 
 ### Very Slow Rendering
@@ -284,10 +284,11 @@ For performance:
 
 **Solutions**:
 
-1. Ensure hover tool is enabled in the Bokeh toolbar
+1. Ensure hover tool is enabled in the Bokeh toolbar. It is on by default, and clicking its button turns it off and on
 2. Move mouse slowly over the image
-3. Try clicking the hover tool button to activate it
-4. Reload page if hover remains unresponsive
+3. Reload page if hover remains unresponsive
+
+Fiber ID and Wavelength appear in the tooltip only if the **Detector Map Overlay** switch was on when you clicked "Show 2D Images".
 
 ### Plot Too Small/Large
 
@@ -302,13 +303,9 @@ For performance:
 
 ## Current Limitations
 
-### DetectorMap Overlay Not Available
+### DetectorMap Overlay Shows No Traces
 
-The detector map fiber trace overlay feature is not yet implemented. This feature is planned for a future release and will allow you to:
-
-- Highlight specific fibers on the 2D image
-- Visualize fiber positions on the detector
-- Cross-reference between fiber configuration table and 2D images
+The **Detector Map Overlay** switch adds Fiber ID and Wavelength to the hover tooltip. It does not draw fiber traces on the image, and it does not highlight the fibers selected in the sidebar. The fibers selected in the sidebar have no effect on the 2D images.
 
 ### Export Functionality
 
