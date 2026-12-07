@@ -187,7 +187,7 @@ bash ./launch_app.bash production
 - Port: 5106
 - Multi-threaded (`--num-threads 8`) for concurrent users
 - No auto-reload (stable for production)
-- Access: `http://<your_server_hostname>:5106/quicklook`
+- Access: `http://<your_server_hostname>:5106/quicklook/app`
 
 **Development Mode**:
 ```bash
@@ -196,7 +196,7 @@ bash ./launch_app.bash dev
 - Port: 5206
 - Auto-reload on code changes (`--dev` flag)
 - Single-threaded
-- Access: `http://<your_server_hostname>:5206/quicklook`
+- Access: `http://<your_server_hostname>:5206/quicklook/app`
 
 ### 7. Access the Application
 
@@ -204,12 +204,12 @@ Once launched, access the application from your web browser:
 
 **Production mode** (default):
 ```
-http://<your_server_hostname>:5106/quicklook
+http://<your_server_hostname>:5106/quicklook/app
 ```
 
 **Development mode**:
 ```
-http://<your_server_hostname>:5206/quicklook
+http://<your_server_hostname>:5206/quicklook/app
 ```
 
 Replace `<your_server_hostname>` with the actual hostname configured in `.env`.
