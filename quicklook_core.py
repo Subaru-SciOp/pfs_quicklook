@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 from bokeh.models import (
     ColumnDataSource,
+    CustomJS,
     FixedTicker,
     HoverTool,
     Legend,
@@ -762,16 +763,27 @@ def build_2d_arrays_multi_spectrograph(
     )
 
 
+# Class of <body> while a drag on a plot is in progress
+DRAGGING_CLASS = "pfs-dragging"
+
+_DRAGGING_JS = (
+    f'document.body.classList.toggle("{DRAGGING_CLASS}", '
+    'cb_obj.event_name === "panstart")'
+)
+
 # Bokeh puts a hover tooltip one arrow length away from the pointer and reads
 # that length from these CSS variables. Without the arrow (hide_hover_arrow)
 # the length is only the gap that keeps the tooltip off the pixels around the
 # pointer. The tooltip element is a child of <body>, so only page-level CSS
 # reaches it.
-HOVER_TOOLTIP_CSS = """
-.bk-Tooltip:not(.bk-show-arrow) {
+HOVER_TOOLTIP_CSS = f"""
+.bk-Tooltip:not(.bk-show-arrow) {{
   --tooltip-arrow-width: 32px;
   --tooltip-arrow-height: 32px;
-}
+}}
+body.{DRAGGING_CLASS} .bk-Tooltip.bk-non-interactive {{
+  visibility: hidden;
+}}
 """
 
 
@@ -790,6 +802,27 @@ def hide_hover_arrow(plot, element):
         Element of the plot (unused)
     """
     plot.handles["hover"].show_arrow = False
+
+
+def hide_tooltip_while_dragging(fig):
+    """Hide the hover tooltip of the page while a drag on a figure is in progress.
+
+    In the right half of a plot the tooltip sits at the left of the pointer
+    and covers the rectangle of a box zoom to the lower right (#155). The
+    figure puts ``DRAGGING_CLASS`` on <body> between ``panstart`` and
+    ``panend``, and ``HOVER_TOOLTIP_CSS`` hides the tooltip under that class.
+
+    Parameters
+    ----------
+    fig : bokeh.models.Plot
+        Figure that gets the callback. HoloViews runs hooks on every render,
+        so the callback is attached only once per figure.
+    """
+    if any(cb.code == _DRAGGING_JS for cb in fig.js_event_callbacks.get("panstart", [])):
+        return
+    callback = CustomJS(code=_DRAGGING_JS)
+    fig.js_on_event("panstart", callback)
+    fig.js_on_event("panend", callback)
 
 
 def _color_mapper_hook(on_mapper, key, stats):
@@ -965,7 +998,11 @@ def create_arm_view(
         ]
 
     stats = arm_image.stats
-    hooks = [refresh_on_doubletap, hide_hover_arrow] + (
+    hooks = [
+        refresh_on_doubletap,
+        hide_hover_arrow,
+        lambda plot, element: hide_tooltip_while_dragging(plot.state),
+    ] + (
         [_color_mapper_hook(on_mapper, f"{arm}{spectrograph}", stats)]
         if on_mapper is not None
         else []
@@ -1229,6 +1266,7 @@ def build_1d_bokeh_figure_single_visit(
         ]
     )
     p.add_tools(hover)
+    hide_tooltip_while_dragging(p)
 
     colors = Category10_10
 
@@ -1464,7 +1502,11 @@ def build_1d_spectra_as_image(
         f"Created image: {n_fibers} fibers × {n_wavelength} wavelengths, plot size {plot_width}x{plot_height}"
     )
 
-    hooks = [refresh_on_doubletap, hide_hover_arrow] + (
+    hooks = [
+        refresh_on_doubletap,
+        hide_hover_arrow,
+        lambda plot, element: hide_tooltip_while_dragging(plot.state),
+    ] + (
         [_color_mapper_hook(on_mapper, "1d_image", stats)]
         if on_mapper is not None
         else []
