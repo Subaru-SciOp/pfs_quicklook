@@ -895,94 +895,61 @@ def create_arm_view(arm_image, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None)
 
 
 # --- Helper function for automatic y-axis range calculation ---
-def compute_percentile_ylim(
-    flux_arrays, mask_arrays, variance_arrays=None, mask_flags=None
-):
+def compute_percentile_ylim(flux_arrays, mask_arrays, variance_arrays, mask_flags):
     """Calculate y-axis range from multiple fiber spectra using percentiles
 
-    Aggregates flux values from all selected fibers, filters out bad pixels
-    and outliers, then computes robust y-axis limits using percentiles.
+    Collects the flux of the good pixels of all fibers and returns limits
+    from its percentiles, so that outliers and bad pixels do not set the range.
 
     Parameters
     ----------
     flux_arrays : list of ndarray
-        List of flux arrays, one per fiber
+        Flux array of each fiber
     mask_arrays : list of ndarray
-        List of mask arrays (bitmask integers), one per fiber
-    variance_arrays : list of ndarray, optional
-        List of variance arrays, one per fiber. If provided, pixels with
-        abnormally large variance will be excluded.
-    mask_flags : int, optional
-        Bitmask value to test for bad pixels. If None, assumes mask_arrays
-        contain boolean values.
+        Integer mask array of each fiber, same lengths as ``flux_arrays``
+    variance_arrays : list of ndarray
+        Variance array of each fiber, same lengths as ``flux_arrays``
+    mask_flags : int
+        Mask bits that mark a bad pixel
 
     Returns
     -------
-    ylim : tuple of float
+    tuple of float
         Y-axis limits as (ymin, ymax)
 
     Notes
     -----
-    - Uses 0.5th and 99.5th percentiles to exclude extreme outliers
-    - Adds margins: 10% below, 20% above (wider for emission lines)
-    - Filters pixels using mask and variance (if available)
-    - Falls back to min/max if insufficient good pixels remain
+    - A pixel is good if none of ``mask_flags`` is set and its variance is
+      below the 95th percentile of the unmasked variances of its fiber
+    - The limits are the 0.5th and 99.9th percentiles of the good flux, widened
+      by 10% of their span below and 50% above (room for emission lines)
+    - With fewer than 10 good pixels, the limits are the min and max of all flux
     """
-
-    all_good_flux = []
-
-    # Collect good pixels from all fibers
-    for i, flux in enumerate(flux_arrays):
-        mask = mask_arrays[i] if i < len(mask_arrays) else None
-        variance = (
-            variance_arrays[i] if variance_arrays and i < len(variance_arrays) else None
-        )
-
-        # Determine good pixels based on mask
-        if mask is not None:
-            if mask_flags is not None:
-                # Bitmask: test if any bad flags are set
-                bad = (mask & mask_flags) != 0
-                good = ~bad
-            else:
-                # Boolean mask: True = bad pixel
-                good = ~mask
-        else:
-            good = np.ones(len(flux), dtype=bool)
-
-        # Filter by variance if available
-        if variance is not None and np.any(good):
-            var_threshold = np.percentile(variance[good], 95)
-            good &= variance < var_threshold
-
-        # Collect good flux values
+    good_flux = []
+    for flux, mask, variance in zip(flux_arrays, mask_arrays, variance_arrays):
+        good = (mask & mask_flags) == 0
         if np.any(good):
-            all_good_flux.extend(flux[good])
+            good &= variance < np.percentile(variance[good], 95)
+            good_flux.append(flux[good])
+    good_flux = np.concatenate(good_flux) if good_flux else np.empty(0)
 
-    # Convert to array
-    all_good_flux = np.array(all_good_flux)
-
-    # Check if we have enough good data
-    if len(all_good_flux) < 10:
-        # Fallback: use min/max of all data (ignoring masks)
+    if len(good_flux) < 10:
         logger.warning(
             "Insufficient good pixels for percentile calculation, using min/max"
         )
         all_flux = np.concatenate(flux_arrays)
         return (float(np.min(all_flux)), float(np.max(all_flux)))
 
-    # Calculate percentiles
-    p_low = np.percentile(all_good_flux, 0.5)  # 0.5th percentile
-    p_high = np.percentile(all_good_flux, 99.9)  # 99.9th percentile
+    p_low = np.percentile(good_flux, 0.5)
+    p_high = np.percentile(good_flux, 99.9)
 
-    # Add margins
     span = p_high - p_low
     if span > 0:
-        y_min = p_low - 0.1 * span  # 10% margin below
-        y_max = p_high + 0.5 * span  # 50% margin above (wider for emission lines)
+        y_min = p_low - 0.1 * span
+        y_max = p_high + 0.5 * span
     else:
-        # All values are identical (edge case)
-        y_min = p_low - 100  # arbitrary margin
+        # All values are identical
+        y_min = p_low - 100
         y_max = p_high + 100
 
     return (float(y_min), float(y_max))
@@ -1076,7 +1043,6 @@ def build_1d_bokeh_figure_single_visit(
     base_collection: str,
     visit: int,
     fiber_ids,
-    ylim=None,
     bin_size: int = 1,
 ) -> Spectra1DPlot:
     """Build interactive Bokeh plot for 1D spectra of selected fibers
@@ -1096,17 +1062,15 @@ def build_1d_bokeh_figure_single_visit(
         Fiber IDs to display. A fiber without a spectrum in pfsMerged (for
         example an engineering fiber) is skipped and listed in
         ``skipped_fiber_ids`` of the result.
-    ylim : tuple of float, optional
-        Y-axis limits as (ymin, ymax). If None (default), automatically
-        calculates limits from the raw (unbinned) pixels using a
-        percentile-based method that handles emission lines and noise robustly.
     bin_size : int, optional
         Number of consecutive pixels averaged per plotted point (default 1)
 
     Returns
     -------
     Spectra1DPlot
-        Figure plus per-fiber data; call ``apply_binning`` to rebin it
+        Figure plus per-fiber data; call ``apply_binning`` to rebin it. The
+        y range comes from ``compute_percentile_ylim`` on the raw (unbinned)
+        pixels.
 
     Raises
     ------
@@ -1130,8 +1094,6 @@ def build_1d_bokeh_figure_single_visit(
     # Following the original notebook approach: exclude NO_DATA, SAT, BAD, CR pixels
     mask_flags = pfsMerged.flags.get("NO_DATA", "SAT", "BAD", "CR")
 
-    # Create Bokeh figure
-    # 1920x1080画面でサイドバー(320px)を引いた残り ~1500pxに最適化
     p = bokeh_figure(
         width=1400,
         height=500,
@@ -1139,12 +1101,11 @@ def build_1d_bokeh_figure_single_visit(
         x_axis_label="Wavelength (nm)",
         y_axis_label="Flux (electrons/nm)",
         tools="pan,wheel_zoom,box_zoom,undo,redo,reset,save",
-        active_drag="box_zoom",  # デフォルトツールをbox zoomに設定
+        active_drag="box_zoom",
         sizing_mode="scale_width",
         toolbar_location="above",  # Display toolbar above the plot
     )
 
-    # Add hover tool
     hover = HoverTool(
         tooltips=[
             ("Fiber ID", "@fiber_id"),
@@ -1156,10 +1117,8 @@ def build_1d_bokeh_figure_single_visit(
     )
     p.add_tools(hover)
 
-    # 複数ファイバー重ね描き
     colors = Category10_10
 
-    # 各fiberのレンダラーをグループ化して管理
     legend_items = []
     traces = []
     line_renderers = []
@@ -1171,7 +1130,6 @@ def build_1d_bokeh_figure_single_visit(
         var = sel.variance[0]
         msk = sel.mask[0]
 
-        # pfsConfigから該当fiberの情報を取得
         pfs_sel = pfsConfig.select(fiberId=fid)
         obj_id = str(
             pfs_sel.objId[0]
@@ -1180,10 +1138,9 @@ def build_1d_bokeh_figure_single_visit(
 
         color = colors[i % len(colors)]
 
-        # 初期状態: 最初のfid以外はmute
+        # Only the first fiber starts visible
         is_muted = i != 0
 
-        # ColumnDataSourceを使用してメタデータを含める
         # Filled by Spectra1DPlot.apply_binning() below
         line_source = ColumnDataSource(
             data=dict(wavelength=[], flux=[], fiber_id=[], obj_id=[], ob_code=[])
@@ -1203,7 +1160,6 @@ def build_1d_bokeh_figure_single_visit(
             )
         )
 
-        # Plot line
         line = p.line(
             "wavelength",
             "flux",
@@ -1212,10 +1168,9 @@ def build_1d_bokeh_figure_single_visit(
             alpha=0.85,
             color=color,
             name=f"fid={fid}",
-            muted_alpha=0.1,  # ミュート時の透明度
+            muted_alpha=0.1,
             muted_color=color,
         )
-        # 初期状態でミュート設定
         line.muted = is_muted
         line_renderers.append(line)
 
@@ -1232,13 +1187,11 @@ def build_1d_bokeh_figure_single_visit(
         )
         band.muted = is_muted
 
-        # legend itemに追加
         legend_items.append(LegendItem(label=f"fid={fid}", renderers=[line, band]))
 
     # Hit-test only the fiber lines: the bands and zero line lack the tooltip fields.
     hover.renderers = line_renderers
 
-    # Add zero line
     p.line(
         [wav.min(), wav.max()],
         [0, 0],
@@ -1247,22 +1200,17 @@ def build_1d_bokeh_figure_single_visit(
         line_width=1,
     )
 
-    # Configure legend - 手動でlegendを作成
     legend = Legend(items=legend_items, location="top_left", click_policy="mute")
     legend.label_text_font_size = "12pt"
     p.add_layout(legend, "right")
 
-    # Calculate and set y-axis limits
-    if ylim is None:
-        ylim = compute_percentile_ylim(
-            [t.flux for t in traces],
-            [t.mask for t in traces],
-            [t.variance for t in traces],
-            mask_flags,
-        )
-        logger.info(f"Auto-calculated ylim: {ylim}")
-
-    # Apply y-axis limits
+    ylim = compute_percentile_ylim(
+        [t.flux for t in traces],
+        [t.mask for t in traces],
+        [t.variance for t in traces],
+        mask_flags,
+    )
+    logger.info(f"Auto-calculated ylim: {ylim}")
     p.y_range.start = ylim[0]
     p.y_range.end = ylim[1]
 
