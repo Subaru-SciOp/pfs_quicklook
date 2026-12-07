@@ -11,7 +11,14 @@ from astropy.time import Time
 import holoviews as hv
 import numpy as np
 import pandas as pd
-from bokeh.models import ColumnDataSource, HoverTool, Legend, LegendItem
+from bokeh.models import (
+    ColumnDataSource,
+    FixedTicker,
+    HoverTool,
+    Legend,
+    LegendItem,
+    LinearAxis,
+)
 from bokeh.palettes import Category10_10
 from bokeh.plotting import figure as bokeh_figure
 from dotenv import load_dotenv
@@ -22,7 +29,7 @@ from display_range import (
     compute_display_stats,
     display_limits,
 )
-from fiber_marks import FiberTraces, thin_traces
+from fiber_marks import FiberTraces, mark_lines, row_marks, thin_traces
 from loguru import logger
 from screen_resolution import refresh_on_doubletap, screen_resolution
 from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_columns
@@ -129,7 +136,8 @@ DATASTORE, BASE_COLLECTION, OBSDATE_UTC, VISIT_REFRESH_INTERVAL = (
 )
 
 # Constants
-MARK_COLOR = "#ff2d55"  # lines that mark the traces of the selected fibers
+MARK_COLOR = "#ff2d55"  # marks of the selected fibers on the 2D and 1D images
+ROW_MARKS_BORDER = 70  # px at the right of the 1D Image, so labels do not resize it
 ARM_NAMES = {"b": "Blue", "r": "Red", "n": "NIR", "m": "Medium-Red"}
 
 
@@ -800,7 +808,11 @@ def _fiber_marks_hook(on_marks, key, traces):
         if fig.select_one({"name": "fiber_marks"}) is not None:
             return
         source = ColumnDataSource(data={"xs": [], "ys": []})
-        source.data = on_marks(key, source, traces)
+
+        def draw(fiber_ids):
+            source.data = mark_lines(traces, fiber_ids)
+
+        on_marks(key, draw)
         fig.multi_line(
             "xs",
             "ys",
@@ -810,6 +822,43 @@ def _fiber_marks_hook(on_marks, key, traces):
             line_width=1,
             line_alpha=0.9,
         )
+
+    return hook
+
+
+def _row_marks_hook(on_marks, key, row_fiber_ids):
+    """Build a plot hook that adds the fiber marks of the 1D Image once
+
+    The marks are the ticks of an axis at the right edge of the image, so
+    they cover no data. The rows of the 1D Image have no gap between them.
+    """
+
+    def hook(plot, element):
+        fig = plot.state
+        # HoloViews resets the border on every update, before the hooks run
+        fig.min_border_right = ROW_MARKS_BORDER
+        if fig.select_one({"name": "fiber_marks"}) is not None:
+            return
+        ticker = FixedTicker(ticks=[])
+        axis = LinearAxis(
+            name="fiber_marks",
+            ticker=ticker,
+            axis_line_color=None,
+            minor_tick_line_color=None,
+            major_tick_line_color=MARK_COLOR,
+            major_tick_line_width=2,
+            major_tick_in=0,
+            major_tick_out=10,
+            major_label_text_color=MARK_COLOR,
+        )
+
+        def draw(fiber_ids):
+            marks = row_marks(row_fiber_ids, fiber_ids)
+            axis.major_label_overrides = marks
+            ticker.ticks = list(marks)
+
+        on_marks(key, draw)
+        fig.add_layout(axis, "right")
 
     return hook
 
@@ -840,11 +889,11 @@ def create_arm_view(
         Called as ``on_mapper(key, color_mapper, stats)`` when the plot is
         rendered, with ``key = f"{arm}{spectrograph}"``.
     on_marks : callable, optional
-        Called as ``on_marks(key, source, traces)`` when the plot is first
-        rendered, with the same key. ``source`` is the data source of the
-        lines that mark fibers on the image, and ``traces`` the ``FiberTraces``
-        of the arm. It returns the lines to draw first, as ``mark_lines``
-        does. Nothing is drawn without it, or if the image has no traces.
+        Called as ``on_marks(key, draw)`` when the plot is first rendered,
+        with the same key. ``draw(fiber_ids)`` replaces the lines that mark
+        the traces of those fibers on the image, as ``mark_lines`` builds
+        them. Call it once for the first marks, and again to move them.
+        Nothing is drawn without ``on_marks``, or if the image has no traces.
 
     Returns
     -------
@@ -1292,6 +1341,7 @@ def build_1d_spectra_as_image(
     visit: int,
     range_mode: str = DEFAULT_DISPLAY_RANGE,
     on_mapper=None,
+    on_marks=None,
 ):
     """
     Create a 2D image representation of all 1D spectra (similar to showAllSpectraAsImage).
@@ -1314,6 +1364,11 @@ def build_1d_spectra_as_image(
     on_mapper : callable, optional
         Called as ``on_mapper("1d_image", color_mapper, stats)`` when the plot
         is rendered, so the range can be changed later without re-rendering.
+    on_marks : callable, optional
+        Called as ``on_marks("1d_image", draw)`` when the plot is first
+        rendered. ``draw(fiber_ids)`` puts a red tick, labelled with the Fiber
+        ID, at the right edge of the image for each of the fibers that the
+        image holds. Call it again to move the ticks.
 
     Returns
     -------
@@ -1410,6 +1465,8 @@ def build_1d_spectra_as_image(
         if on_mapper is not None
         else []
     )
+    if on_marks is not None:
+        hooks.append(_row_marks_hook(on_marks, "1d_image", fiber_id_array))
 
     view = screen_resolution(
         img, lookup_vdims=("fiberId",), sampled_kdims=("fiber_index",)

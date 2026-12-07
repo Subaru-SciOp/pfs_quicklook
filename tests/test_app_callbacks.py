@@ -18,8 +18,13 @@ from bokeh.document import Document
 from panel.io.state import set_curdoc
 
 import quicklook_core as qc
-from bokeh.models import GlyphRenderer, HoverTool
-from fiber_marks import MARK_OFFSET, MAX_MARKED_FIBERS, mark_lines, thin_traces
+from bokeh.models import GlyphRenderer, HoverTool, LinearAxis
+from fiber_marks import (
+    MARK_OFFSET,
+    MAX_LABELLED_FIBERS,
+    MAX_MARKED_FIBERS,
+    thin_traces,
+)
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
 BASE = "u/obsproc/s26b/20261029a"
@@ -1039,7 +1044,7 @@ def test_the_marks_do_not_change_the_hover_or_the_image():
     image = arm_result(1, "b")
     plain = hv.render(qc.create_arm_view(image))
     with_marks = hv.render(
-        qc.create_arm_view(image, on_marks=lambda key, source, traces: mark_lines(traces, [2]))
+        qc.create_arm_view(image, on_marks=lambda key, draw: draw([2]))
     )
 
     def hover_and_image(figure):
@@ -1074,7 +1079,7 @@ def test_showing_the_images_again_leaves_no_stale_marks_in_the_registry(
     app, monkeypatch
 ):
     show_marked_2d(app, monkeypatch, spectrographs=(1, 2))
-    registry = app.ns["get_session_state"]()["fiber_marks"]
+    registry = app.ns["get_session_state"]()["fiber_marks"]["2d"]
     assert sorted(registry) == ["b1", "b2", "r1", "r2"]
 
     app.ns["spectro_cbg"].value = [1]
@@ -1084,12 +1089,25 @@ def test_showing_the_images_again_leaves_no_stale_marks_in_the_registry(
     assert sorted(registry) == ["b1", "r1"]
 
 
+def test_clearing_the_marks_of_one_group_keeps_the_other_group(app):
+    state = app.ns["get_session_state"]()["fiber_marks"]
+    state["2d"]["b1"] = state["1d_image"]["1d_image"] = lambda fiber_ids: None
+
+    app.ns["clear_fiber_marks"]("2d")
+
+    assert state == {"2d": {}, "1d_image": {"1d_image": state["1d_image"]["1d_image"]}}
+
+    app.ns["clear_fiber_marks"]()
+
+    assert state == {"2d": {}, "1d_image": {}}
+
+
 def test_loading_a_visit_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
     show_marked_2d(app, monkeypatch)
 
     load(app, OTHER_VISIT)
 
-    assert app.ns["get_session_state"]()["fiber_marks"] == {}
+    assert app.ns["get_session_state"]()["fiber_marks"] == {"2d": {}, "1d_image": {}}
 
 
 def test_reset_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
@@ -1097,7 +1115,7 @@ def test_reset_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
 
     app.ns["reset_app"]()
 
-    assert app.ns["get_session_state"]()["fiber_marks"] == {}
+    assert app.ns["get_session_state"]()["fiber_marks"] == {"2d": {}, "1d_image": {}}
 
 
 def test_marks_follow_a_selection_made_from_another_thread(app, monkeypatch):
@@ -1113,6 +1131,234 @@ def test_marks_follow_a_selection_made_from_another_thread(app, monkeypatch):
     run_next_ticks(app)
 
     assert marks_by_arm(figures) == {"Blue (b1)": [2], "Red (r1)": [2]}
+
+
+# --- Fiber marks on the 1D Image ---
+
+
+def render_1d_image(app):
+    """Render the 1D Image and return its Bokeh figure."""
+    (pane,) = app.ns["pane_1d_image"].select(pn.pane.HoloViews)
+    return hv.render(pane.object)
+
+
+def ticks_1d_image(figure):
+    """Map each tick of the fiber marks axis to its label, as the browser draws."""
+    axis = figure.select_one({"name": "fiber_marks"})
+    if axis is None:
+        return {}
+    labels = axis.major_label_overrides
+    return {row: labels[row] for row in axis.ticker.ticks}
+
+
+def show_marked_1d_image(app, fibers=()):
+    load(app, VISIT)
+    if fibers:
+        select_fibers(app, list(fibers))
+    app.ns["plot_1d_image_callback"]()
+    return render_1d_image(app)
+
+
+def test_the_1d_image_marks_the_fibers_selected_before_it_is_built(app):
+    # pfsMerged holds fibers 2, 3 and 4 in rows 0, 1 and 2
+    figure = show_marked_1d_image(app, fibers=[4, 2])
+
+    assert ticks_1d_image(figure) == {0: "2", 2: "4"}
+
+
+def test_the_marks_sit_at_the_right_edge_in_the_mark_color(app):
+    figure = show_marked_1d_image(app, fibers=[3])
+
+    axis = figure.select_one({"name": "fiber_marks"})
+    assert isinstance(axis, LinearAxis)
+    assert axis in figure.right
+    assert axis.major_tick_line_color == qc.MARK_COLOR
+    assert axis.major_label_text_color == qc.MARK_COLOR
+    # The ticks point away from the image, and no axis line runs along it
+    assert axis.major_tick_out > 0
+    assert axis.major_tick_in == 0
+    assert axis.axis_line_color is None
+
+
+def test_a_fiber_that_the_1d_image_does_not_hold_gets_no_mark(app):
+    # Fiber 1 is in the design but has no spectrum in pfsMerged
+    figure = show_marked_1d_image(app, fibers=[1, 3])
+
+    assert ticks_1d_image(figure) == {1: "3"}
+
+
+def test_the_1d_image_marks_follow_a_selection_change_on_the_next_tick(app):
+    figure = show_marked_1d_image(app, fibers=[2])
+
+    select_fibers(app, [3, 4])
+
+    assert ticks_1d_image(figure) == {0: "2"}
+    run_next_ticks(app)
+    assert ticks_1d_image(figure) == {1: "3", 2: "4"}
+
+
+def test_clear_selection_removes_the_1d_image_marks(app):
+    figure = show_marked_1d_image(app, fibers=[2, 3])
+
+    app.ns["clear_selection_callback"]()
+    run_next_ticks(app)
+
+    assert ticks_1d_image(figure) == {}
+
+
+def test_the_1d_image_marks_survive_a_second_render_of_the_figure(app):
+    show_marked_1d_image(app, fibers=[2])
+    (pane,) = app.ns["pane_1d_image"].select(pn.pane.HoloViews)
+    plot = hv.renderer("bokeh").get_plot(pane.object)
+    select_fibers(app, [3])
+    run_next_ticks(app)
+
+    plot.refresh()
+
+    assert len(plot.state.select({"name": "fiber_marks"})) == 1
+    assert ticks_1d_image(plot.state) == {1: "3"}
+
+
+def test_the_1d_image_keeps_room_for_the_labels_after_an_update(app):
+    # HoloViews resets the border of the figure on every update
+    show_marked_1d_image(app)
+    (pane,) = app.ns["pane_1d_image"].select(pn.pane.HoloViews)
+    plot = hv.renderer("bokeh").get_plot(pane.object)
+
+    plot.refresh()
+    select_fibers(app, [2, 3, 4])
+    run_next_ticks(app)
+
+    assert plot.state.min_border_right == qc.ROW_MARKS_BORDER
+
+
+def test_more_than_the_limit_of_selected_fibers_give_no_ticks_and_a_note_in_both_tabs(
+    app, monkeypatch
+):
+    show_marked_2d(app, monkeypatch, spectrographs=(1,))
+    figure = show_marked_1d_image(app)
+    select_fibers(app, [2])
+    run_next_ticks(app)
+
+    select_fibers(app, list(range(1, MAX_MARKED_FIBERS + 2)))
+    run_next_ticks(app)
+
+    note = (
+        f"Fiber marks are off: {MAX_MARKED_FIBERS + 1} fibers selected "
+        f"(limit {MAX_MARKED_FIBERS})."
+    )
+    assert ticks_1d_image(figure) == {}
+    assert app.ns["marks_note"].object == note
+    assert app.ns["marks_note_1d_image"].object == note
+    header = app.ns["pane_1d_image"].objects[0]
+    assert app.ns["marks_note_1d_image"] in header.objects
+
+
+def test_the_1d_image_note_is_set_when_it_is_built_over_the_limit(app):
+    show_marked_1d_image(app, fibers=range(1, MAX_MARKED_FIBERS + 2))
+
+    assert "Fiber marks are off" in app.ns["marks_note_1d_image"].object
+
+
+def test_the_1d_image_ticks_are_unlabelled_above_the_label_limit(app, monkeypatch):
+    fibers = list(range(1, 2 * MAX_LABELLED_FIBERS))
+    monkeypatch.setattr(
+        FakePfsMerged.__init__, "__defaults__", (fibers,)
+    )
+    figure = show_marked_1d_image(app, fibers=fibers)
+
+    ticks = ticks_1d_image(figure)
+    assert len(ticks) == len(fibers)
+    assert set(ticks.values()) == {""}
+
+
+def test_the_1d_image_ticks_are_labelled_at_the_label_limit(app, monkeypatch):
+    fibers = list(range(1, MAX_LABELLED_FIBERS + 1))
+    monkeypatch.setattr(FakePfsMerged.__init__, "__defaults__", (fibers,))
+    figure = show_marked_1d_image(app, fibers=fibers)
+
+    assert ticks_1d_image(figure) == {i: str(i + 1) for i in range(len(fibers))}
+
+
+def test_showing_the_2d_images_keeps_the_marks_of_the_1d_image(app, monkeypatch):
+    show_marked_2d(app, monkeypatch, spectrographs=(1,))
+    app.ns["plot_1d_image_callback"]()
+    figure = render_1d_image(app)
+
+    app.ns["plot_2d_callback"]()
+    select_fibers(app, [3])
+    run_next_ticks(app)
+
+    assert ticks_1d_image(figure) == {1: "3"}
+
+
+def test_showing_the_1d_image_keeps_the_marks_of_the_2d_images(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    app.ns["plot_1d_image_callback"]()
+    select_fibers(app, [2])
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [2], "Red (r1)": [2]}
+
+
+def test_showing_the_1d_image_again_leaves_one_registered_image(app):
+    show_marked_1d_image(app)
+    registry = app.ns["get_session_state"]()["fiber_marks"]["1d_image"]
+    first = dict(registry)
+
+    app.ns["plot_1d_image_callback"]()
+    new_figure = render_1d_image(app)
+    select_fibers(app, [2])
+    run_next_ticks(app)
+
+    assert list(registry) == ["1d_image"]
+    assert registry["1d_image"] is not first["1d_image"]
+    assert ticks_1d_image(new_figure) == {0: "2"}
+
+
+def test_a_1d_image_that_a_failed_rebuild_replaced_stops_following_the_selection(app):
+    old_figure = show_marked_1d_image(app, fibers=[2])
+    app.registry.unreadable[VISIT] = RuntimeError("disk on fire")
+
+    app.ns["plot_1d_image_callback"]()
+    select_fibers(app, [3])
+    run_next_ticks(app)
+
+    assert ticks_1d_image(old_figure) == {0: "2"}
+
+
+def test_loading_a_visit_clears_the_1d_image_marks_registry(app):
+    show_marked_1d_image(app)
+
+    load(app, OTHER_VISIT)
+
+    assert app.ns["get_session_state"]()["fiber_marks"]["1d_image"] == {}
+
+
+def test_reset_clears_the_1d_image_marks_registry(app):
+    show_marked_1d_image(app)
+
+    app.ns["reset_app"]()
+
+    assert app.ns["get_session_state"]()["fiber_marks"]["1d_image"] == {}
+
+
+def test_the_1d_image_marks_do_not_change_its_hover_or_image(app):
+    def build(**kwargs):
+        view = qc.build_1d_spectra_as_image("datastore", BASE, VISIT, **kwargs)
+        figure = hv.render(view)
+        hover = figure.select_one({"type": HoverTool})
+        image = figure.select_one({"type": GlyphRenderer, "name": None})
+        return figure, hover, image.data_source.data["image"][0]
+
+    plain_figure, plain_hover, plain_image = build()
+    figure, hover, shown = build(on_marks=lambda key, draw: draw([2]))
+
+    assert plain_figure.select_one({"name": "fiber_marks"}) is None
+    assert ticks_1d_image(figure) == {0: "2"}
+    assert hover.tooltips == plain_hover.tooltips
+    np.testing.assert_array_equal(shown, plain_image)
 
 
 def test_an_arm_image_with_traces_survives_the_trip_between_processes():

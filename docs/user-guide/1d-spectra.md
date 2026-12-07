@@ -56,7 +56,7 @@ The screenshot shows all 1D spectra of the visit (`pfsMerged`) as one image, one
 3. Application automatically switches to the **1D Image** tab
 4. Gallery view appears showing all fibers
 
-**Note**: No fiber selection is required. The gallery view always shows all fibers from the `pfsMerged` file, and it ignores the fibers selected in the sidebar. The button is disabled while `pfsMerged` does not exist for the loaded visit. If the image cannot be built, an error toast "Failed to create 1D spectra image: ..." appears.
+**Note**: No fiber selection is required. The gallery view always shows all fibers from the `pfsMerged` file, whatever the selection in the sidebar. The selected fibers are marked at the right edge (see [Fiber Marks](#fiber-marks)). The button is disabled while `pfsMerged` does not exist for the loaded visit. If the image cannot be built, an error toast "Failed to create 1D spectra image: ..." appears.
 
 ### Understanding the Gallery Layout
 
@@ -72,6 +72,16 @@ The gallery view displays a 2D image where:
 ### Display Range
 
 The gallery view has the same **Display range** control as the 2D Images tab: median ± 1σ / 2σ / 3σ / 5σ, zscale, and minmax. Here the statistics are computed over the whole flux array. All modes are linear. Changing the selection sends only the color limits to the browser, so the image recolors in a fraction of a second. See [Display Range](2d-images.md#display-range) for details.
+
+### Fiber Marks
+
+The gallery view marks the fibers that you select in the sidebar. Each selected fiber gets a red tick with its Fiber ID at the right edge of the image. Use the ticks to see at a glance where your fibers sit among all the rows.
+
+The marks follow the selection. Choose fibers by Fiber ID, by OB Code, or in the Target Info table, and the ticks appear at once, without a new "Show 1D Spectra Image". Clear Selection removes them. Fibers that you select before you click "Show 1D Spectra Image" are marked when the image appears. The ticks stay at their rows when you zoom or change the display range.
+
+The labels fit up to 20 marked fibers. Above that the image shows the ticks only. The marks are off when more than 100 fibers are selected. A note next to "Display range:" gives the number of selected fibers. The marks return when the selection is back at 100 fibers or fewer. A fiber that `pfsMerged` does not hold has no row in the image, so it gets no mark.
+
+The 2D images mark the same fibers. See [Fiber Marks](2d-images.md#fiber-marks).
 
 ### Hover
 

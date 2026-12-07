@@ -12,7 +12,7 @@ from loguru import logger
 from panel.io.notifications import NotificationArea
 
 from display_range import DEFAULT_DISPLAY_RANGE, DISPLAY_RANGE_MODES, display_limits
-from fiber_marks import MAX_MARKED_FIBERS, mark_lines
+from fiber_marks import MAX_MARKED_FIBERS
 from quicklook_core import (
     ARM_NAMES,
     BASE_COLLECTION,
@@ -81,8 +81,8 @@ def get_session_state():
             "plot_1d": None,
             # {group: {image_key: (LinearColorMapper, DisplayStats)}}
             "color_mappers": {"2d": {}, "1d_image": {}},
-            # {image_key: (ColumnDataSource of the fiber marks, FiberTraces)}
-            "fiber_marks": {},
+            # {group: {image_key: function that draws the marks of given fibers}}
+            "fiber_marks": {"2d": {}, "1d_image": {}},
             "visit_discovery_thread": None,
             "config": {  # Session-specific configuration
                 "datastore": None,
@@ -296,9 +296,9 @@ range_2d_sel = pn.widgets.RadioButtonGroup(
     variant="outline",
     align="center",
 )
-marks_note = pn.pane.HTML(
-    "", align="center", styles={"color": "#666", "font-size": "0.9em"}
-)
+MARKS_NOTE_STYLE = {"color": "#666", "font-size": "0.9em"}
+marks_note = pn.pane.HTML("", align="center", styles=MARKS_NOTE_STYLE)
+marks_note_1d_image = pn.pane.HTML("", align="center", styles=MARKS_NOTE_STYLE)
 range_1d_image_sel = pn.widgets.RadioButtonGroup(
     label="Display range",
     options=DISPLAY_RANGE_MODES,
@@ -391,9 +391,11 @@ def clear_color_mappers(group=None):
         registries[name].clear()
 
 
-def clear_fiber_marks():
-    """Forget the registered fiber marks, when the 2D images go away."""
-    get_session_state()["fiber_marks"].clear()
+def clear_fiber_marks(group=None):
+    """Forget the registered fiber marks of ``group`` (all groups if None)."""
+    registries = get_session_state()["fiber_marks"]
+    for name in [group] if group else list(registries):
+        registries[name].clear()
 
 
 def make_mapper_registrar(group):
@@ -416,40 +418,48 @@ def make_mapper_registrar(group):
 
 
 def marked_fibers():
-    """Return the fibers whose traces are marked on the 2D images
+    """Return the fibers that the 2D images and the 1D Image mark
 
     Returns
     -------
     list of int
         The selected fibers, or none if more than ``MAX_MARKED_FIBERS`` are
-        selected. Then the lines would cover the images.
+        selected. Then the marks would cover the images.
     """
     fibers = fibers_mc.value
     return list(fibers) if len(fibers) <= MAX_MARKED_FIBERS else []
 
 
 def update_marks_note():
-    """Say in the header of the 2D tab that the fiber marks are off, if they are."""
+    """Say in the header of the 2D and 1D Image tabs that the marks are off, if so."""
     n_selected = len(fibers_mc.value)
-    marks_note.object = (
+    note = (
         f"Fiber marks are off: {n_selected} fibers selected "
         f"(limit {MAX_MARKED_FIBERS})."
         if n_selected > MAX_MARKED_FIBERS
         else ""
     )
+    marks_note.object = note
+    marks_note_1d_image.object = note
 
 
-def make_marks_registrar():
+def make_marks_registrar(group):
     """Return an ``on_marks`` callback that registers the fiber marks of an image
 
-    The callback runs when an image is first rendered. It returns the lines
-    of the fibers selected at that moment.
-    """
-    registry = get_session_state()["fiber_marks"]
+    The callback runs when an image is first rendered. It stores the draw
+    function of the image under ``group`` and draws the marks of the fibers
+    selected at that moment.
 
-    def on_marks(key, source, traces):
-        registry[key] = (source, traces)
-        return mark_lines(traces, marked_fibers())
+    Parameters
+    ----------
+    group : str
+        ``"2d"`` or ``"1d_image"``
+    """
+    registry = get_session_state()["fiber_marks"][group]
+
+    def on_marks(key, draw):
+        registry[key] = draw
+        draw(marked_fibers())
 
     return on_marks
 
@@ -463,15 +473,16 @@ def schedule_fiber_marks_update(event=None):
     next-tick callback holds the document for the whole loop. The write reads
     the selection when it runs, so several changes in a row are harmless.
     """
-    registry = get_session_state()["fiber_marks"]
+    registries = get_session_state()["fiber_marks"]
 
     def redraw():
         fibers = marked_fibers()
         update_marks_note()
-        # A copy: Show 2D Images, Load Visit and Reset clear the registry
-        # from another thread, without the document lock.
-        for source, traces in list(registry.values()):
-            source.data = mark_lines(traces, fibers)
+        # Copies: Show 2D Images, Show 1D Spectra Image, Load Visit and Reset
+        # clear the registries from another thread, without the document lock.
+        for registry in list(registries.values()):
+            for draw in list(registry.values()):
+                draw(fibers)
 
     try:
         pn.state.curdoc.add_next_tick_callback(redraw)
@@ -866,7 +877,8 @@ def build_spectrograph_panel(results, range_mode, on_mapper, on_marks):
     on_mapper : callable
         Receives the color mapper of each image when it is rendered
     on_marks : callable
-        Receives the fiber marks of each image when it is first rendered
+        Receives the draw function of the marks of each image when it is first
+        rendered
 
     Returns
     -------
@@ -976,9 +988,9 @@ def plot_2d_callback(event=None):
             "**Checking data availability and creating 2D plots (may take a while)...**"
         )
         clear_color_mappers("2d")
-        clear_fiber_marks()
+        clear_fiber_marks("2d")
         on_mapper = make_mapper_registrar("2d")
-        on_marks = make_marks_registrar()
+        on_marks = make_marks_registrar("2d")
 
         results = build_2d_arrays_multi_spectrograph(
             datastore=datastore,
@@ -1221,7 +1233,8 @@ def plot_1d_image_callback(event=None):
 
     Notes
     -----
-    Always displays all fibers; the fiber selection is not used.
+    Always displays all fibers. The selected fibers are marked at the right
+    edge of the image.
     Automatically switches to 1D Image tab after successful creation.
     """
     start_time = time.time()
@@ -1251,19 +1264,24 @@ def plot_1d_image_callback(event=None):
 
         # Build 1D spectra as 2D image
         clear_color_mappers("1d_image")
+        clear_fiber_marks("1d_image")
         hv_img = build_1d_spectra_as_image(
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
             range_mode=range_mode,
             on_mapper=make_mapper_registrar("1d_image"),
+            on_marks=make_marks_registrar("1d_image"),
         )
+        update_marks_note()
 
         # Replace spinner with image in one atomic operation
         hv_pane = pn.pane.HoloViews(hv_img, backend="bokeh")
         pane_1d_image.objects = [
             pn.Row(
-                pn.pane.HTML("Display range:", align="center"), range_1d_image_sel
+                pn.pane.HTML("Display range:", align="center"),
+                range_1d_image_sel,
+                marks_note_1d_image,
             ),
             hv_pane,
         ]

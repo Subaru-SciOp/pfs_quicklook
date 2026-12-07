@@ -104,7 +104,7 @@ The marks follow the selection. Choose fibers by Fiber ID, by OB Code, or in the
 
 The marks do not depend on the **Detector Map Overlay** switch. The switch only adds Fiber ID and Wavelength to the hover tooltip.
 
-The marks are off when more than 100 fibers are selected, because the lines would cover the image. A note next to "Display range:" gives the number of selected fibers. The marks return when the selection is back at 100 fibers or fewer.
+The marks are off when more than 100 fibers are selected, because the lines would cover the image. A note next to "Display range:" gives the number of selected fibers. The marks return when the selection is back at 100 fibers or fewer. The 1D Image marks the same fibers with ticks at its right edge. See [Fiber Marks](1d-spectra.md#fiber-marks).
 
 ## Interactive Controls
 
