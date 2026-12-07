@@ -741,6 +741,73 @@ def test_an_arm_that_cannot_be_built_has_failed(butlers):
     assert butlers.open_butlers == 0
 
 
+class FakeDetectorMap:
+    """Three fibers, stored out of fiber ID order, on a 200-row detector"""
+
+    fiber_ids = np.array([30, 10, 20])
+    x_centers = np.array([[300.0], [100.0], [200.0]]) + np.arange(200) / 100
+
+    def getFiberId(self):
+        return self.fiber_ids
+
+    def getXCenter(self):
+        return self.x_centers
+
+    def getWavelength(self):
+        return 600.0 + self.x_centers / 1000
+
+
+class FakeSpectrumSet:
+    @classmethod
+    def fromPfsArm(cls, pfs_arm):
+        return cls()
+
+    def makeImage(self, dimensions, traces):
+        return SimpleNamespace(array=np.ones((200, 400), dtype=np.float32))
+
+
+class FakeExposureImage:
+    def __init__(self):
+        self.array = np.full((200, 400), 5.0, dtype=np.float32)
+
+    def __isub__(self, other):
+        self.array = self.array - other.array
+        return self
+
+
+@pytest.fixture
+def arm_datasets(butlers, monkeypatch):
+    """Datasets and pipeline steps that let the worker build one arm image"""
+    monkeypatch.setattr(qc, "subtractSky1d", lambda pfs_arm, pfs_config, sky1d: None)
+    monkeypatch.setattr(qc, "SpectrumSet", FakeSpectrumSet)
+    butlers.datasets.update(
+        calexp=lambda: SimpleNamespace(
+            image=FakeExposureImage(), getDimensions=lambda: (400, 200)
+        ),
+        detectorMap=FakeDetectorMap,
+        pfsArm=lambda: SimpleNamespace(flux=None, sky=None),
+        sky1d=lambda: None,
+        fiberProfiles=lambda: SimpleNamespace(
+            makeFiberTracesFromDetectorMap=lambda det_map: None
+        ),
+    )
+    return butlers
+
+
+@pytest.mark.parametrize("overlay", [False, True])
+def test_a_built_arm_carries_the_trace_centres_of_its_fibers(arm_datasets, overlay):
+    result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "b", overlay)
+
+    assert np.all(result.array == 4.0)
+    assert (result.fiber_id_map is not None) == overlay
+    traces = result.traces
+    assert traces.fiber_ids.tolist() == [30, 10, 20]
+    assert traces.rows.tolist() == [0, 64, 128, 192, 199]
+    assert traces.x_centers[:, 0].tolist() == [300.0, 100.0, 200.0]
+    assert traces.x_centers[1].tolist() == pytest.approx([100.0, 100.64, 101.28, 101.92, 101.99])
+    assert arm_datasets.open_butlers == 0
+
+
 def render_2d(app):
     """Render the 2D images and return their Bokeh figures by image title.
 

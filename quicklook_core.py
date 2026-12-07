@@ -692,7 +692,7 @@ def _build_single_2d_array(
             fiber_id_map = wavelength_map = None
 
         # The marks of the selected fibers do not depend on the overlay switch.
-        traces = thin_traces(det_map.getFiberId(), det_map.getXCenter())
+        trace_centres = thin_traces(det_map.getFiberId(), det_map.getXCenter())
 
         return ArmImage(
             spectrograph,
@@ -701,7 +701,7 @@ def _build_single_2d_array(
             display_stats,
             fiber_id_map,
             wavelength_map,
-            traces,
+            trace_centres,
         )
 
     except DatasetNotFoundError as e:

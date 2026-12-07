@@ -467,7 +467,9 @@ def schedule_fiber_marks_update(event=None):
     def redraw():
         fibers = marked_fibers()
         update_marks_note()
-        for source, traces in registry.values():
+        # A copy: Show 2D Images, Load Visit and Reset clear the registry
+        # from another thread, without the document lock.
+        for source, traces in list(registry.values()):
             source.data = mark_lines(traces, fibers)
 
     try:

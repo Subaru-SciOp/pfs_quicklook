@@ -98,7 +98,7 @@ All modes are linear. Changing the selection does not re-read data or resend the
 
 ## Fiber Marks
 
-The 2D images mark the fibers that you select in the sidebar. Each selected fiber gets two thin red lines, one on each side of its trace. The lines run 3 pixels from the trace centre, between the neighbouring traces, so they do not cover the spectrum. Use the marks to find a feature that you saw in a 1D spectrum on the detector.
+The 2D images mark the fibers that you select in the sidebar. Each selected fiber gets two thin red lines, one on each side of its trace. The lines run 3 pixels from the trace centre, between the neighbouring traces. When you zoom in, they stand beside the spectrum and do not cover it. In the full view the two lines merge into one red line on the trace, which shows where the fiber is. Use the marks to find a feature that you saw in a 1D spectrum on the detector.
 
 The marks follow the selection. Choose fibers by Fiber ID, by OB Code, or in the Target Info table, and the lines appear on the images at once, without a new "Show 2D Images". Clear Selection removes them. Fibers that you select before you click "Show 2D Images" are marked when the images appear. A fiber is marked only on the arms of its own spectrograph.
 
