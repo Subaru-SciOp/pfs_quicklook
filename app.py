@@ -789,9 +789,12 @@ def build_spectrograph_panel(results, range_mode, on_mapper):
 
     Returns
     -------
-    panel.Row, panel.Column or None
-        The arm images in a row, blue first. A note below the row names the
-        arms that are missing or failed. None if no arm has an image.
+    panel : panel.Column or None
+        The arm images in a row, blue first, and a note below the row that
+        names the arms that are missing or failed. None if every arm is
+        missing.
+    has_image : bool
+        Whether any arm has an image
     """
     panes, missing, errors = {}, [], []
     for result in results:
@@ -812,28 +815,32 @@ def build_spectrograph_panel(results, range_mode, on_mapper):
                 # No sizing_mode, to keep the aspect ratio set in HoloViews
                 panes[result.arm] = pn.pane.HoloViews(view, backend="bokeh")
 
-    if not panes:
-        return None
+    if not panes and not errors:
+        return None, False
 
-    display_order = "brnm" if "r" in panes else "bmn"
-    arm_row = pn.Row(
-        *(panes[arm] for arm in display_order if arm in panes),
-        sizing_mode="stretch_width",
-    )
+    parts = []
+    if panes:
+        display_order = "brnm" if "r" in panes else "bmn"
+        parts.append(
+            pn.Row(
+                *(panes[arm] for arm in display_order if arm in panes),
+                sizing_mode="stretch_width",
+            )
+        )
 
     notes = []
     if missing:
         notes.append(f"_Note: {', '.join(missing)} arm(s) not available for this visit_")
     notes.extend(f"_Error loading {arm_name}: {error}_" for arm_name, error in errors)
-    if not notes:
-        return arm_row
-
-    notes_md = pn.pane.Markdown(
-        "\n\n".join(notes),
-        sizing_mode="stretch_width",
-        styles={"font-size": "0.9em", "color": "#666"},
-    )
-    return pn.Column(arm_row, notes_md, sizing_mode="stretch_width")
+    if notes:
+        parts.append(
+            pn.pane.Markdown(
+                "\n\n".join(notes),
+                sizing_mode="stretch_width",
+                styles={"font-size": "0.9em", "color": "#666"},
+            )
+        )
+    return pn.Column(*parts, sizing_mode="stretch_width"), bool(panes)
 
 
 def plot_2d_callback(event=None):
@@ -851,8 +858,10 @@ def plot_2d_callback(event=None):
     Notes
     -----
     Uses parallel processing for multiple spectrographs/arms.
-    Automatically switches to 2D tab after successful plot creation.
-    Shows informational notes for missing arms and errors.
+    Shows informational notes for missing arms and errors. A spectrograph
+    whose arms all failed gets a tab with only the notes, and the toast and
+    the status name it as failed. Switches to the 2D tab when at least one
+    spectrograph has a tab.
     """
     start_time = time.time()
 
@@ -899,15 +908,18 @@ def plot_2d_callback(event=None):
             pfsConfig_preloaded=loaded_visit.pfsConfig,
         )
 
-        spectrograph_panels = {}
+        spectrograph_panels, failed = {}, []
         for spectro in spectros:
-            panel = build_spectrograph_panel(
+            panel, has_image = build_spectrograph_panel(
                 [result for result in results if result.spectrograph == spectro],
                 range_mode,
                 on_mapper,
             )
-            if panel is not None:
-                spectrograph_panels[spectro] = panel
+            if panel is None:
+                continue
+            spectrograph_panels[spectro] = panel
+            if not has_image:
+                failed.append(f"SM{spectro}")
 
         if not spectrograph_panels:
             raise RuntimeError(
@@ -915,19 +927,40 @@ def plot_2d_callback(event=None):
                 "Check that the selected arm/spectrograph combinations have data available."
             )
 
+        n_with_image = len(spectrograph_panels) - len(failed)
+        failed_names = ", ".join(failed)
+        spectrograph_tabs = pn.Tabs(
+            *((f"SM{spectro}", panel) for spectro, panel in spectrograph_panels.items())
+        )
+        tabs.active = 1
+        if not n_with_image:
+            pane_2d.objects = [spectrograph_tabs]
+            status_text.object = f"**Error creating 2D plot. Failed: {failed_names}**"
+            pn.state.notifications.error(
+                f"Failed to show 2D image: {failed_names} (see the tabs)", duration=5000
+            )
+            logger.error(f"Failed to show 2D image: no arm of {failed_names} has an image")
+            return
+
         pane_2d.objects = [
             pn.Row(pn.pane.HTML("Display range:", align="center"), range_2d_sel),
-            pn.Tabs(
-                *((f"SM{spectro}", panel) for spectro, panel in spectrograph_panels.items())
-            ),
+            spectrograph_tabs,
         ]
-
-        tabs.active = 1
-        status_text.object = f"**2D plot created for visit {visit}**"
-        pn.state.notifications.success(
-            f"2D plot created for {len(spectrograph_panels)} spectrograph(s)",
-            duration=2000,
-        )
+        if failed:
+            status_text.object = (
+                f"**2D plot created for visit {visit}. Failed: {failed_names}**"
+            )
+            pn.state.notifications.warning(
+                f"2D plot created for {n_with_image} spectrograph(s). "
+                f"Failed: {failed_names} (see the tabs)",
+                duration=5000,
+            )
+        else:
+            status_text.object = f"**2D plot created for visit {visit}**"
+            pn.state.notifications.success(
+                f"2D plot created for {n_with_image} spectrograph(s)",
+                duration=2000,
+            )
 
         log_md.object = f"""**2D plot created**
 - visit: {visit}
