@@ -86,7 +86,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 
 Export, multi-visit stacking and the other open ideas are listed in #133.
 
-Measured cost of one full-view resample in `screen_resolution`, as a baseline for changes there: about 20 ms for a 4k 2D image, 35 ms with the overlay, 80 ms for the 1D Image.
+Measured cost of one full-view resample in `screen_resolution` on the 40-core server, as a baseline for changes there: about 20 ms for a 4k 2D image, 35 ms with the overlay, 80 ms for the 1D Image.
 
 ## Contact
 
