@@ -63,3 +63,12 @@ def test_keeps_a_cached_visit_and_adds_a_new_one(tmp_path):
 
 def test_a_base_collection_without_a_directory_has_no_visits(tmp_path):
     assert discover_visits(str(tmp_path), BASE, DATE) == ([], {})
+
+
+def test_a_base_collection_that_cannot_be_listed_is_an_error(tmp_path):
+    base = tmp_path / BASE
+    base.parent.mkdir(parents=True)
+    base.write_text("a file where the base collection directory should be")
+
+    with pytest.raises(OSError):
+        discover_visits(str(tmp_path), BASE, DATE)
