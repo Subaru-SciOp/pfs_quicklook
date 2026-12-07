@@ -72,7 +72,6 @@ def get_session_state():
             # {group: {image_key: (LinearColorMapper, DisplayStats)}}
             "color_mappers": {"2d": {}, "1d_image": {}},
             "visit_discovery": {"status": None, "result": None, "error": None},
-            "visit_cache": {},  # {visit_id: obsdate_utc} - caches validated visits
             "periodic_callbacks": {"discovery": None, "refresh": None},
             "config": {  # Session-specific configuration
                 "datastore": None,
@@ -1502,17 +1501,13 @@ def get_visit_discovery_state():
     return state["visit_discovery"]
 
 
-def discover_visits_worker(
-    state_dict, visit_cache, datastore, base_collection, obsdate_utc
-):
+def discover_visits_worker(state_dict, datastore, base_collection, obsdate_utc):
     """Worker function that runs in background thread
 
     Parameters
     ----------
     state_dict : dict
         Dictionary reference to store results (passed from main thread)
-    visit_cache : dict
-        Dictionary of {visit_id: obsdate_utc} for previously validated visits
     datastore : str
         Path to Butler datastore
     base_collection : str
@@ -1526,13 +1521,7 @@ def discover_visits_worker(
         logger.info(f"Starting visit discovery for date: {obsdate_utc}")
         state_dict["status"] = "running"
 
-        # Discover visits with caching (this is the slow part)
-        discovered_visits, updated_cache = discover_visits(
-            datastore,
-            base_collection,
-            obsdate_utc,
-            cached_visits=visit_cache,
-        )
+        discovered_visits = discover_visits(datastore, base_collection, obsdate_utc)
 
         elapsed_time = time.time() - start_time
 
@@ -1540,14 +1529,12 @@ def discover_visits_worker(
         if discovered_visits:
             state_dict["status"] = "success"
             state_dict["result"] = discovered_visits
-            state_dict["updated_cache"] = updated_cache
             logger.info(
                 f"Visit discovery completed in {elapsed_time:.2f} seconds: "
                 f"Loaded {len(discovered_visits)} visits"
             )
         else:
             state_dict["status"] = "no_data"
-            state_dict["updated_cache"] = updated_cache
             logger.warning(
                 f"Visit discovery completed in {elapsed_time:.2f} seconds: "
                 f"No visits discovered. Visit list will be empty."
@@ -1572,18 +1559,12 @@ def check_visit_discovery():
         True to continue periodic checking, False to stop
     """
     state = get_visit_discovery_state()
-    session_state = get_session_state()
     status = state.get("status")
 
     if status == "success":
         discovered_visits = state["result"]
-        updated_cache = state.get("updated_cache", {})
         old_count = len(visit_mc.options) if visit_mc.options else 0
         new_count = len(discovered_visits) if discovered_visits else 0
-
-        # Update session cache
-        session_state["visit_cache"] = updated_cache
-        logger.info(f"Updated visit cache: {len(updated_cache)} visits")
 
         # Update widget
         visit_mc.options = discovered_visits
@@ -1611,15 +1592,10 @@ def check_visit_discovery():
             logger.info(f"Visit list refreshed: {new_count} visits (no changes)")
 
         # Reset and stop
-        state.update({"status": None, "result": None, "updated_cache": None})
+        state.update({"status": None, "result": None})
         return False
 
     elif status == "no_data":
-        updated_cache = state.get("updated_cache", {})
-
-        # Update session cache even when no data
-        session_state["visit_cache"] = updated_cache
-
         visit_mc.options = []
         visit_mc.value = []
         visit_mc.placeholder = "No visits found"
@@ -1629,7 +1605,7 @@ def check_visit_discovery():
             "No visits found for the specified date", duration=3000
         )
 
-        state.update({"status": None, "updated_cache": None})
+        state.update({"status": None})
         return False
 
     elif status == "error":
@@ -1658,7 +1634,6 @@ def trigger_visit_refresh():
     Only runs if no discovery is already in progress.
     """
     state = get_visit_discovery_state()
-    session_state = get_session_state()
 
     if state.get("status") != "running":
         logger.info("Auto-refreshing visit list...")
@@ -1667,12 +1642,9 @@ def trigger_visit_refresh():
         # Get session configuration
         datastore, base_collection, obsdate_utc, _ = get_config()
 
-        # Pass current cache to worker
-        visit_cache = session_state.get("visit_cache", {})
-
         thread = threading.Thread(
             target=discover_visits_worker,
-            args=(state, visit_cache, datastore, base_collection, obsdate_utc),
+            args=(state, datastore, base_collection, obsdate_utc),
             daemon=True,
         )
         thread.start()
@@ -1726,14 +1698,11 @@ def on_session_created():
     # Get session-specific state
     state = get_visit_discovery_state()
 
-    # Get current cache (empty for new sessions, may have data for existing sessions)
-    visit_cache = session_state.get("visit_cache", {})
-
     # Start initial visit discovery in background thread
     logger.info("Starting initial visit discovery for this session...")
     thread = threading.Thread(
         target=discover_visits_worker,
-        args=(state, visit_cache, datastore, base_collection, obsdate_utc),
+        args=(state, datastore, base_collection, obsdate_utc),
         daemon=True,
     )
     thread.start()

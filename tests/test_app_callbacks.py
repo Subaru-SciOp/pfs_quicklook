@@ -206,7 +206,7 @@ def add_visits(datastore, *visits):
 def discover(app, datastore):
     state = app.ns["get_session_state"]()
     app.ns["discover_visits_worker"](
-        state["visit_discovery"], state["visit_cache"], str(datastore), BASE, DATE
+        state["visit_discovery"], str(datastore), BASE, DATE
     )
     app.ns["check_visit_discovery"]()
 
@@ -286,7 +286,7 @@ def test_a_refresh_does_not_start_while_a_discovery_runs(app, tmp_path, monkeypa
         calls.append(args)
         started.set()
         release.wait(timeout=10)
-        return [], {}
+        return []
 
     app_globals = app.ns["trigger_visit_refresh"].__globals__
     monkeypatch.setitem(app_globals, "discover_visits", slow_discover_visits)
