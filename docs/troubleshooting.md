@@ -161,7 +161,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 **5. Initial discovery in progress**:
 - While discovery runs, the dropdown shows "Loading visits..."
-- When it ends, a toast says "Found N visits"
+- When it ends, a toast says "Found N visits", or "No visits found for the specified date" when the list is empty
 - If the dropdown shows "Error loading visits", the error toast "Failed to discover visits: ..." gives the reason. Reload the page to try again
 - If a later refresh fails, the dropdown keeps the visits it had and an error toast appears
 
@@ -261,7 +261,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 **Solutions**:
 
 1. **Read the error message**:
-   - A failure shows an error toast ("Failed to show 2D image: ...") and the same text in the 2D Images tab
+   - A failure shows an error toast ("Failed to show 2D image: ..."), and the 2D Images tab shows the same error after "Error:"
    - The status display in the sidebar says "Error creating 2D plot"
    - An arm that failed is named in a note below the images ("Error loading <arm>: ...")
    - The Log tab does not show errors
@@ -567,7 +567,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 1. The toasts are drawn inside the page by the application. Browser notification settings do not affect them
 2. Check browser console for errors
 3. Reload the page
-4. Functionality may still work even without toasts. The status display in the sidebar also shows the result of each action
+4. Functionality may still work even without toasts. The status display in the sidebar also shows the result of Load Visit and of each plot button
 
 ---
 
@@ -615,7 +615,7 @@ Gather the following information:
 ### Check Logs
 
 **Application messages**:
-- Errors appear in a toast, in the status display in the sidebar, and in the tab of the failed plot
+- Every error appears in a toast. A failed Load Visit or plot also changes the status display in the sidebar, and a failed plot shows the error in its tab
 - The Log tab lists the parameters of the last action that succeeded. It does not show errors
 - Copy relevant messages for support
 

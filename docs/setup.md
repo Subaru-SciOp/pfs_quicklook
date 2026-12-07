@@ -146,7 +146,7 @@ LSST_PYTHON_USERLIB="/work/<your_username>/lsst-stack-local-pythonlibs"
 
 #### Configuration Reload
 
-The application reads `.env` again each time a browser session starts, that is, on each page load or reload. A changed value of `PFS_DATASTORE`, `PFS_BASE_COLLECTION`, `PFS_OBSDATE_UTC`, or `PFS_VISIT_REFRESH_INTERVAL` applies to the sessions that start after the change. You do not need to restart the server. `PFS_APP_HOSTNAME` and `LSST_PYTHON_USERLIB` are read only by the launch script, so a change to them needs a restart.
+The application reads `.env` again each time a browser session starts, that is, on each page load or reload. A changed value of `PFS_DATASTORE`, `PFS_BASE_COLLECTION`, `PFS_OBSDATE_UTC`, or `PFS_VISIT_REFRESH_INTERVAL` applies to the sessions that start after the change. You do not need to restart the server. The application does not read `PFS_APP_HOSTNAME` or `LSST_PYTHON_USERLIB`. The launch script reads them, so a change to them needs a restart.
 
 A key that you delete from `.env` keeps its old value until you restart the server. The launch script exports every key of `.env` into the server's environment, and a reload sets only the keys that `.env` still contains. To change a value without a restart, edit the value. Do not delete the line.
 
@@ -317,7 +317,7 @@ If visit discovery takes too long:
 
 Visit discovery lists the visit directories in `$PFS_DATASTORE/$PFS_BASE_COLLECTION` and reads the run directories inside each one. It has no cache, so each refresh does the same work. Its time grows with the number of visit directories.
 
-1. **Check the response time** of the datastore file system, for example with `time ls $PFS_DATASTORE/$PFS_BASE_COLLECTION`
+1. **Check the response time** of the datastore file system, for example with `time ls <PFS_DATASTORE>/<PFS_BASE_COLLECTION>`, using the two values from `.env`
 2. **Reduce collection size** by using night-specific collections
 
 ## See Also

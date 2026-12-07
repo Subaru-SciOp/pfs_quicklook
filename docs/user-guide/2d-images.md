@@ -47,7 +47,7 @@ Before creating 2D images, you must:
 
    - Processing time varies based on number of selected spectrographs and arms
    - Typically 30-60 seconds for all selected spectrographs
-   - All buttons are disabled until processing ends
+   - Load Visit, the three plot buttons and Reset are disabled until processing ends
 
 5. **View Results**:
    - Application automatically switches to the **2D Images** tab
@@ -64,7 +64,7 @@ The 2D Images tab contains sub-tabs for each selected spectrograph:
 - **SM3**: Spectrograph Module 3
 - **SM4**: Spectrograph Module 4
 
-Only tabs for selected spectrographs are shown.
+Only tabs for selected spectrographs are shown. A selected spectrograph with no image gets no tab ([#130](https://github.com/Subaru-SciOp/pfs_quicklook/issues/130)).
 
 ### Arm Arrangement
 
@@ -84,7 +84,7 @@ If data for certain arms is not available:
 - Only existing arms are displayed (no blank placeholders)
 - An informational note appears below the plots indicating which arms are missing
 - Example: "Note: Medium-Red arm(s) not available for this visit"
-- An arm that could not be processed is named in a second note, for example "Error loading Red: ..."
+- An arm that could not be processed is named in a note of its own, for example "Error loading Red: ..."
 
 ## Display Range
 
@@ -253,7 +253,7 @@ For performance:
 
 **Solutions**:
 
-1. Read the error toast ("Failed to show 2D image: ..."). The same text appears in the 2D Images tab. The Log tab does not show errors
+1. Read the error toast ("Failed to show 2D image: ..."). The 2D Images tab shows the same error after "Error:". The Log tab does not show errors
 2. Verify all required data products exist in Butler datastore
 3. Read the notes below the images for arms that are missing or failed
 4. Try reloading visit data and plotting again
