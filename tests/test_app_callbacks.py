@@ -1,5 +1,6 @@
 import gc
 import runpy
+import threading
 import weakref
 from pathlib import Path
 from types import SimpleNamespace
@@ -196,16 +197,107 @@ def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
     assert "Error" in app.ns["status_text"].object
 
 
+def add_visits(datastore, *visits):
+    for visit in visits:
+        timestamp = f"{DATE.replace('-', '')}T050000Z"
+        (datastore / BASE / str(visit) / timestamp).mkdir(parents=True)
+
+
+def discover(app, datastore):
+    state = app.ns["get_session_state"]()
+    app.ns["discover_visits_worker"](
+        state["visit_discovery"], state["visit_cache"], str(datastore), BASE, DATE
+    )
+    app.ns["check_visit_discovery"]()
+
+
+def test_the_first_discovery_fills_the_visit_list(app, tmp_path):
+    app.ns["visit_mc"].options = []
+    add_visits(tmp_path, VISIT, OTHER_VISIT)
+
+    discover(app, tmp_path)
+
+    assert app.ns["visit_mc"].options == [OTHER_VISIT, VISIT]
+    assert app.ns["visit_mc"].placeholder == "Select a visit..."
+    assert not app.ns["visit_mc"].disabled
+    assert app.toasts == [("success", "Found 2 visits")]
+
+
+def test_a_refresh_announces_new_visits_and_keeps_the_selection(app, tmp_path):
+    app.ns["visit_mc"].value = [VISIT]
+    add_visits(tmp_path, VISIT, OTHER_VISIT, 100003)
+
+    discover(app, tmp_path)
+
+    assert app.ns["visit_mc"].options == [100003, OTHER_VISIT, VISIT]
+    assert app.ns["visit_mc"].value == [VISIT]
+    assert app.toasts == [("success", "Found 1 new visit(s) (total: 3)")]
+
+
+def test_a_refresh_without_new_visits_shows_no_toast(app, tmp_path):
+    add_visits(tmp_path, VISIT, OTHER_VISIT)
+
+    discover(app, tmp_path)
+
+    assert app.ns["visit_mc"].options == [OTHER_VISIT, VISIT]
+    assert app.toasts == []
+
+
+def test_a_refresh_clears_a_selection_that_is_no_longer_listed(app, tmp_path):
+    app.ns["visit_mc"].value = [VISIT]
+    add_visits(tmp_path, OTHER_VISIT)
+
+    discover(app, tmp_path)
+
+    assert app.ns["visit_mc"].options == [OTHER_VISIT]
+    assert app.ns["visit_mc"].value == []
+
+
+def test_a_date_without_visits_empties_the_list(app, tmp_path):
+    app.ns["visit_mc"].value = [VISIT]
+    (tmp_path / BASE).mkdir(parents=True)
+
+    discover(app, tmp_path)
+
+    assert app.ns["visit_mc"].options == []
+    assert app.ns["visit_mc"].value == []
+    assert app.ns["visit_mc"].placeholder == "No visits found"
+    assert app.toasts == [("warning", "No visits found for the specified date")]
+
+
 def test_a_failed_visit_refresh_keeps_the_list_and_the_selection(app, tmp_path):
     base = tmp_path / BASE
     base.parent.mkdir(parents=True)
     base.write_text("a file where the base collection directory should be")
     app.ns["visit_mc"].value = [VISIT]
-    discovery = app.ns["get_session_state"]()["visit_discovery"]
 
-    app.ns["discover_visits_worker"](discovery, {}, str(tmp_path), BASE, DATE)
-    app.ns["check_visit_discovery"]()
+    discover(app, tmp_path)
 
     assert app.toasts[-1][0] == "error"
     assert app.ns["visit_mc"].options == [VISIT, OTHER_VISIT]
     assert app.ns["visit_mc"].value == [VISIT]
+    assert app.ns["visit_mc"].placeholder == "Error loading visits"
+
+
+def test_a_refresh_does_not_start_while_a_discovery_runs(app, tmp_path, monkeypatch):
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    def slow_discover_visits(*args, **kwargs):
+        calls.append(args)
+        started.set()
+        release.wait(timeout=10)
+        return [], {}
+
+    app_globals = app.ns["trigger_visit_refresh"].__globals__
+    monkeypatch.setitem(app_globals, "discover_visits", slow_discover_visits)
+    app.ns["get_session_state"]()["config"].update(
+        datastore=str(tmp_path), base_collection=BASE, obsdate_utc=DATE
+    )
+
+    app.ns["trigger_visit_refresh"]()
+    assert started.wait(timeout=10)
+    app.ns["trigger_visit_refresh"]()
+    release.set()
+
+    assert len(calls) == 1
+    assert app.toasts == [("info", "Updating visit list...")]
