@@ -74,7 +74,6 @@ def get_session_state():
             "color_mappers": {"2d": {}, "1d_image": {}},
             "visit_discovery": {"status": None, "result": None, "error": None},
             "visit_cache": {},  # {visit_id: obsdate_utc} - caches validated visits
-            "butler_cache": {},  # {(datastore, collection, visit): Butler} - caches Butler instances
             "periodic_callbacks": {"discovery": None, "refresh": None},
             "config": {  # Session-specific configuration
                 "datastore": None,
@@ -521,15 +520,11 @@ def load_data_callback(event=None):
                 f"Visit {visit}: Data reduction appears incomplete (pfsMerged not found)"
             )
 
-        # Get butler_cache from session state
-        state = get_session_state()
-        butler_cache = state.get("butler_cache", {})
-
         pfsConfig, obcode_to_fibers, fiber_to_obcode = load_visit_data(
-            datastore, base_collection, visit, butler_cache
+            datastore, base_collection, visit
         )
 
-        # Update session state (butler_cache already updated by get_butler_cached)
+        state = get_session_state()
         state["visit_data"] = {
             "loaded": True,
             "visit": visit,

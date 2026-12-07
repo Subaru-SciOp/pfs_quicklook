@@ -186,66 +186,6 @@ def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
     return Butler(datastore, collections=[collection], writeable=False)
 
 
-def get_butler_cached(
-    datastore: str, base_collection: str, visit: int, butler_cache: dict | None = None
-) -> "Butler":
-    """Return a Butler with optional session-level caching
-
-    This function wraps get_butler() with caching support to avoid repeated
-    Butler instance creation for the same visit. Butler instances are read-only
-    and thread-safe, making them safe to cache and reuse.
-
-    Parameters
-    ----------
-    datastore : str
-        Path to Butler datastore
-    base_collection : str
-        Base collection name
-    visit : int
-        Visit number
-    butler_cache : dict, optional
-        Dictionary for caching Butler instances. Key format: (datastore, collection, visit).
-        If None, no caching is performed (falls back to get_butler()).
-        Default is None.
-
-    Returns
-    -------
-    Butler
-        Butler instance for the specified visit collection (cached or newly created)
-
-    Notes
-    -----
-    Performance impact:
-    - Saves ~0.1-0.2s per Butler creation
-    - With 16 arms, saves ~1.6-3.2s total if cache is used
-    - Butler instances are read-only and safe to share across arms/spectrographs
-    """
-    if butler_cache is None:
-        # No caching requested, use standard get_butler
-        return get_butler(datastore, base_collection, visit)
-
-    # Create cache key
-    cache_key = (datastore, base_collection, visit)
-
-    # Check if Butler is already cached
-    if cache_key in butler_cache:
-        logger.debug(
-            f"Using cached Butler for visit {visit} (datastore={datastore}, collection={base_collection})"
-        )
-        return butler_cache[cache_key]
-
-    # Butler not in cache, create new one
-    logger.debug(
-        f"Creating new Butler for visit {visit} (datastore={datastore}, collection={base_collection})"
-    )
-    butler = get_butler(datastore, base_collection, visit)
-
-    # Store in cache for future use
-    butler_cache[cache_key] = butler
-
-    return butler
-
-
 def discover_visits(
     datastore: str,
     base_collection: str,
@@ -422,9 +362,7 @@ def discover_visits(
     return visit_list, updated_cache
 
 
-def load_visit_data(
-    datastore: str, base_collection: str, visit: int, butler_cache: dict | None = None
-):
+def load_visit_data(datastore: str, base_collection: str, visit: int):
     """Load visit data and create bidirectional mapping between OB Code and Fiber ID
 
     Parameters
@@ -435,10 +373,6 @@ def load_visit_data(
         Base collection name
     visit : int
         Visit number
-    butler_cache : dict, optional
-        Dictionary for caching Butler instances. Key format: (datastore, collection, visit).
-        If None, no caching is performed.
-        Default is None.
 
     Returns
     -------
@@ -449,7 +383,7 @@ def load_visit_data(
     fiber_to_obcode_dict : dict
         Mapping from fiber IDs to OB codes
     """
-    b = get_butler_cached(datastore, base_collection, visit, butler_cache)
+    b = get_butler(datastore, base_collection, visit)
     pfsConfig = b.get("pfsConfig", visit=visit)
 
     # Create bidirectional mappings
