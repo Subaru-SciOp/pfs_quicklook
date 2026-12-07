@@ -1,4 +1,3 @@
-import gc
 import runpy
 import threading
 import time
@@ -70,22 +69,6 @@ class FakePfsMerged:
         return FakePfsMerged([f for f in self.fiberId if f == fiberId])
 
 
-class FakeButler:
-    def __init__(self, visit, unreadable, read):
-        self.visit = visit
-        self.unreadable = unreadable
-        self.read = read
-
-    def get(self, name, *args, **kwargs):
-        self.read.append(name)
-        if self.visit in self.unreadable:
-            raise LookupError(f"{name} of visit {self.visit} cannot be read")
-        return {"pfsConfig": FakePfsConfig, "pfsMerged": FakePfsMerged}[name]()
-
-    def exists(self, name, data_id):
-        return True
-
-
 class RecordedToasts:
     def __init__(self):
         self.shown = []
@@ -95,20 +78,13 @@ class RecordedToasts:
 
 
 @pytest.fixture
-def butlers(monkeypatch):
-    fake = SimpleNamespace(built=[], unreadable=set(), read=[])
-
-    def fake_get_butler(datastore, base_collection, visit):
-        butler = FakeButler(visit, fake.unreadable, fake.read)
-        fake.built.append(weakref.ref(butler))
-        return butler
-
-    monkeypatch.setattr(qc, "get_butler", fake_get_butler)
-    return fake
+def butlers(registry):
+    registry.datasets.update(pfsConfig=FakePfsConfig, pfsMerged=FakePfsMerged)
+    return registry
 
 
 @pytest.fixture
-def app(monkeypatch, butlers, registry):
+def app(monkeypatch, butlers):
     # MagicMock invents every attribute, so the one app.py tests for must be absent
     session_context = MagicMock()
     del session_context.app_state
@@ -122,7 +98,7 @@ def app(monkeypatch, butlers, registry):
             type(pn.state), "notifications", property(lambda self: toasts)
         )
         ns["visit_mc"].options = [VISIT, OTHER_VISIT]
-        yield SimpleNamespace(ns=ns, doc=doc, toasts=toasts.shown, registry=registry)
+        yield SimpleNamespace(ns=ns, doc=doc, toasts=toasts.shown, registry=butlers)
 
 
 def load(app, visit):
@@ -148,7 +124,7 @@ def test_load_visit_shows_the_table_and_enables_the_plot_buttons(app):
 
 def test_a_failed_load_leaves_no_visit_loaded(app, butlers):
     load(app, VISIT)
-    butlers.unreadable.add(OTHER_VISIT)
+    butlers.unreadable[OTHER_VISIT] = LookupError("cannot be read")
 
     load(app, OTHER_VISIT)
 
@@ -161,12 +137,29 @@ def test_a_failed_load_leaves_no_visit_loaded(app, butlers):
     assert app.toasts[-1] == ("warning", "Load data first.")
 
 
-def test_load_visit_keeps_no_butler(app, butlers):
-    """A Butler holds one registry connection for as long as it lives."""
+def test_load_visit_leaves_no_butler_open(app, butlers):
+    # A live Butler holds a registry connection (#116, #142).
     load(app, VISIT)
-    gc.collect()
 
-    assert [ref() for ref in butlers.built if ref() is not None] == []
+    assert butlers.open_butlers == 0
+
+
+def test_a_failed_load_leaves_no_butler_open(app, butlers):
+    butlers.unreadable[VISIT] = LookupError("cannot be read")
+
+    load(app, VISIT)
+
+    assert butlers.open_butlers == 0
+
+
+@pytest.mark.parametrize("callback", ["plot_1d_callback", "plot_1d_image_callback"])
+def test_a_1d_plot_leaves_no_butler_open(app, butlers, callback):
+    load(app, VISIT)
+    select_fibers(app, [2])
+
+    app.ns[callback]()
+
+    assert butlers.open_butlers == 0
 
 
 def test_load_visit_offers_the_fibers_of_the_visit(app):
@@ -333,7 +326,7 @@ def test_1d_spectra_fails_when_no_selected_fiber_has_a_spectrum(butlers):
 
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
     load(app, VISIT)
-    butlers.unreadable.add(VISIT)
+    butlers.unreadable[VISIT] = LookupError("cannot be read")
 
     app.ns["plot_1d_image_callback"]()
 
@@ -706,27 +699,20 @@ def test_2d_images_order_the_tabs_by_spectrograph_number(app, monkeypatch):
     assert "- spectrographs: SM1, SM3\n" in app.ns["log_md"].object
 
 
-class ButlerThatRaises:
-    def __init__(self, error):
-        self.error = error
-
-    def get(self, name, *args, **kwargs):
-        raise self.error
-
-
-def test_an_arm_without_a_dataset_is_missing(monkeypatch):
-    error = qc.DatasetNotFoundError("Dataset calexp could not be found")
-    monkeypatch.setattr(qc, "get_butler", lambda *args: ButlerThatRaises(error))
+def test_an_arm_without_a_dataset_is_missing(butlers):
+    butlers.unreadable[VISIT] = qc.DatasetNotFoundError(
+        "Dataset calexp could not be found"
+    )
 
     result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "m")
 
     assert result == qc.MissingArm(1, "m")
 
 
-def test_an_arm_that_cannot_be_built_has_failed(monkeypatch):
-    error = RuntimeError("disk on fire")
-    monkeypatch.setattr(qc, "get_butler", lambda *args: ButlerThatRaises(error))
+def test_an_arm_that_cannot_be_built_has_failed(butlers):
+    butlers.unreadable[VISIT] = RuntimeError("disk on fire")
 
     result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "b")
 
     assert result == qc.FailedArm(1, "b", "disk on fire")
+    assert butlers.open_butlers == 0

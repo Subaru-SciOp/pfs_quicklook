@@ -3,6 +3,7 @@
 
 import os
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
@@ -164,8 +165,12 @@ def reload_config():
 
 
 # --- Helpers ---
-def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
-    """Return a Butler for the collection of the specified visit
+@contextmanager
+def open_butler(datastore: str, base_collection: str, visit: int):
+    """Open a Butler for the collection of a visit, and close it on exit
+
+    A live Butler holds a registry connection until it is closed (#116, #142).
+    Read the datasets inside the ``with`` block and work on them after it.
 
     Parameters
     ----------
@@ -176,13 +181,14 @@ def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
     visit : int
         Visit number
 
-    Returns
-    -------
+    Yields
+    ------
     Butler
         Butler instance for the specified visit collection
     """
     collection = os.path.join(base_collection, str(visit))
-    return Butler(datastore, collections=[collection], writeable=False)
+    with Butler(datastore, collections=[collection], writeable=False) as butler:
+        yield butler
 
 
 def discover_visits(datastore: str, base_collection: str, obsdate_utc: str):
@@ -270,8 +276,8 @@ def load_visit_data(datastore: str, base_collection: str, visit: int):
     fiber_to_obcode_dict : dict
         Mapping from fiber IDs to OB codes
     """
-    b = get_butler(datastore, base_collection, visit)
-    pfsConfig = b.get("pfsConfig", visit=visit)
+    with open_butler(datastore, base_collection, visit) as b:
+        pfsConfig = b.get("pfsConfig", visit=visit)
 
     # Create bidirectional mappings
     obcode_to_fibers = {}
@@ -329,9 +335,8 @@ def check_pfsmerged_exists(datastore: str, base_collection: str, visit: int):
       not during visit discovery (to avoid performance impact)
     """
     try:
-        butler = get_butler(datastore, base_collection, visit)
-        data_id = {"visit": visit}
-        exists = butler.exists("pfsMerged", data_id)
+        with open_butler(datastore, base_collection, visit) as butler:
+            exists = butler.exists("pfsMerged", {"visit": visit})
 
         if not exists:
             logger.warning(
@@ -631,32 +636,32 @@ def _build_single_2d_array(
         ``FailedArm`` with the error message.
     """
     try:
-        # Create new Butler instance for each thread to avoid database connection sharing
-        # Butler's database connection (SQLAlchemy/PostgreSQL) is not thread-safe
-        b = get_butler(datastore, base_collection, visit)
         data_id = dict(visit=visit, spectrograph=spectrograph, arm=arm)
 
-        # data retrieval
-        # Use pre-loaded pfsConfig if available (optimization to avoid redundant loads)
-        if pfsConfig_preloaded is not None:
-            pfs_config = pfsConfig_preloaded
-            logger.debug(f"Using pre-loaded pfsConfig for arm {arm}, SM{spectrograph}")
-        else:
-            pfs_config = b.get("pfsConfig", data_id)
-            logger.debug(
-                f"Loaded pfsConfig from Butler for arm {arm}, SM{spectrograph}"
-            )
+        # Each worker opens its own Butler. A Butler's database connection
+        # cannot be shared between workers.
+        with open_butler(datastore, base_collection, visit) as b:
+            # Use pre-loaded pfsConfig if available (optimization to avoid redundant loads)
+            if pfsConfig_preloaded is not None:
+                pfs_config = pfsConfig_preloaded
+                logger.debug(
+                    f"Using pre-loaded pfsConfig for arm {arm}, SM{spectrograph}"
+                )
+            else:
+                pfs_config = b.get("pfsConfig", data_id)
+                logger.debug(
+                    f"Loaded pfsConfig from Butler for arm {arm}, SM{spectrograph}"
+                )
+            exp = b.get("calexp", data_id)
+            det_map = b.get("detectorMap", data_id)
+            pfs_arm = b.get("pfsArm", data_id)
+            sky1d = b.get("sky1d", data_id)
+            profiles = b.get("fiberProfiles", data_id)
 
-        exp = b.get("calexp", data_id)
-        det_map = b.get("detectorMap", data_id)
-
-        pfs_arm = b.get("pfsArm", data_id)
-        sky1d = b.get("sky1d", data_id)
         subtractSky1d(pfs_arm, pfs_config, sky1d)
         pfs_arm.flux = pfs_arm.sky
 
         spectra = SpectrumSet.fromPfsArm(pfs_arm)
-        profiles = b.get("fiberProfiles", data_id)
         traces = profiles.makeFiberTracesFromDetectorMap(det_map)
         image = spectra.makeImage(exp.getDimensions(), traces)
 
@@ -1058,8 +1063,8 @@ def build_1d_bokeh_figure_single_visit(
     ValueError
         If pfsMerged has no spectrum for any of ``fiber_ids``
     """
-    b = get_butler(datastore, base_collection, visit)
-    pfsMerged = b.get("pfsMerged", visit=visit)
+    with open_butler(datastore, base_collection, visit) as b:
+        pfsMerged = b.get("pfsMerged", visit=visit)
 
     with_spectrum = {int(fid) for fid in pfsMerged.fiberId}
     skipped_fiber_ids = [fid for fid in fiber_ids if fid not in with_spectrum]
@@ -1244,8 +1249,8 @@ def build_1d_spectra_as_image(
         fiber and ``flux`` is the mean of its pixels along wavelength only.
         Zoomed in to one row per fiber or closer, every fiber is shown.
     """
-    b = get_butler(datastore, base_collection, visit)
-    pfsMerged = b.get("pfsMerged", visit=visit)
+    with open_butler(datastore, base_collection, visit) as b:
+        pfsMerged = b.get("pfsMerged", visit=visit)
 
     flux_array = pfsMerged.flux
     wavelength_array = pfsMerged.wavelength
