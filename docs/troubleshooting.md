@@ -262,6 +262,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 1. **Read the error message**:
    - A failure shows an error toast ("Failed to show 2D image: ..."), and the 2D Images tab shows the same error after "Error:"
+   - If the toast names spectrographs ("Failed to show 2D image: SM1, SM3 (see the tabs)"), every selected spectrograph failed. The tab of each one lists the error of each arm
    - The status display in the sidebar says "Error creating 2D plot"
    - An arm that failed is named in a note below the images ("Error loading <arm>: ...")
    - The Log tab does not show errors
@@ -324,7 +325,8 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 **When to investigate**:
 - If arms expected to be available are missing
-- If a selected spectrograph has no tab. The application does not yet report a spectrograph whose arms all failed (issue #130)
+- If a spectrograph tab shows only notes and no image, or the toast and the status display say "Failed: SM<n>". The tab lists the error of each arm
+- If a selected spectrograph that took data has no tab. The datastore has no data for any of its arms
 - If systematic pattern across visits
 
 **Actions**:
