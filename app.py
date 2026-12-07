@@ -875,7 +875,6 @@ def plot_2d_callback(event=None):
     visit = state["loaded_visit"].visit
     datastore, base_collection, _, _ = get_config()
     all_arms = ["b", "r", "n", "m"]
-    fibers = fibers_mc.value if fibers_mc.value else None
     enable_detmap_overlay = detmap_overlay_switch.value
     range_mode = range_2d_sel.value
 
@@ -896,7 +895,6 @@ def plot_2d_callback(event=None):
             spectrographs=spectros,
             arms=all_arms,
             enable_detmap_overlay=enable_detmap_overlay,
-            fiber_ids=fibers if enable_detmap_overlay else None,
             n_jobs=16,
             pfsConfig_preloaded=state["loaded_visit"].pfsConfig,
         )
@@ -930,11 +928,9 @@ def plot_2d_callback(event=None):
             duration=2000,
         )
 
-        fiber_info = f"{len(fibers)} selected" if fibers else "none"
         log_md.object = f"""**2D plot created**
 - visit: {visit}
 - spectrographs: {', '.join([f'SM{s}' for s in spectros])}
-- fibers: {fiber_info}
 - detmap_overlay: {enable_detmap_overlay}, display range: {range_mode}
 """
     except Exception as e:

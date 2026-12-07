@@ -438,9 +438,7 @@ def create_pfsconfig_dataframe(pfs_config):
 # --- 2D image builder ---
 
 
-def _create_detectormap_overlay(
-    det_map, height, width, arm, spectrograph, enable_overlay=False
-):
+def _create_detectormap_overlay(det_map, height, width, arm, spectrograph):
     """Create fiber ID and wavelength maps from detectorMap
 
     This function generates 2D arrays mapping each pixel to its fiber ID and wavelength.
@@ -459,15 +457,13 @@ def _create_detectormap_overlay(
         Arm name ('b', 'r', 'n', or 'm')
     spectrograph : int
         Spectrograph number (1-4)
-    enable_overlay : bool, optional
-        Whether to enable detector map overlay. Default is False.
 
     Returns
     -------
-    fiber_id_map : numpy.ndarray or None
-        2D array of fiber IDs for each pixel, or None if disabled
-    wavelength_map : numpy.ndarray or None
-        2D array of wavelengths for each pixel, or None if disabled
+    fiber_id_map : numpy.ndarray
+        2D array of fiber IDs for each pixel
+    wavelength_map : numpy.ndarray
+        2D array of wavelengths for each pixel
 
     Raises
     ------
@@ -476,15 +472,9 @@ def _create_detectormap_overlay(
 
     Notes
     -----
-    When enable_overlay=False, returns (None, None) to reduce data transfer size.
-
     Performance optimization uses detectorMap's vectorized methods to fetch per-row
     center positions and wavelengths, while keeping the assignment streaming in Y.
     """
-    # Return early if overlay is disabled
-    if not enable_overlay:
-        return None, None
-
     logger.info(f"Creating detectorMap overlay for arm {arm}, SM{spectrograph}")
 
     # Get ALL fiber data at once (fully vectorized!)
@@ -629,7 +619,6 @@ def _build_single_2d_array(
     spectrograph: int,
     arm: str,
     enable_detmap_overlay: bool = False,
-    fiber_ids=None,
     pfsConfig_preloaded=None,
 ):
     """Build the 2D image of a single arm/spectrograph combination
@@ -651,8 +640,6 @@ def _build_single_2d_array(
         Arm name ('b', 'r', 'n', or 'm')
     enable_detmap_overlay : bool, optional
         Whether to enable detector map overlay (fiber ID and wavelength mapping). Default is False.
-    fiber_ids : list of int, optional
-        Fiber IDs for overlay (currently unused). Default is None.
     pfsConfig_preloaded : pfs.datamodel.PfsConfig, optional
         Pre-loaded pfsConfig object to avoid redundant Butler.get() calls.
         If provided, skips loading pfsConfig from Butler (saves ~0.177s per arm).
@@ -710,15 +697,12 @@ def _build_single_2d_array(
             f"Arm {arm}, SM{spectrograph}: Array shape = {image_array.shape} -> height={height}, width={width}"
         )
 
-        # Create fiber ID and wavelength maps from detectorMap
-        fiber_id_map, wavelength_map = _create_detectormap_overlay(
-            det_map,
-            height,
-            width,
-            arm,
-            spectrograph,
-            enable_overlay=enable_detmap_overlay,
-        )
+        if enable_detmap_overlay:
+            fiber_id_map, wavelength_map = _create_detectormap_overlay(
+                det_map, height, width, arm, spectrograph
+            )
+        else:
+            fiber_id_map = wavelength_map = None
 
         return ArmImage(
             spectrograph, arm, image_array, display_stats, fiber_id_map, wavelength_map
@@ -739,7 +723,6 @@ def build_2d_arrays_multi_spectrograph(
     spectrographs: list[int],
     arms: list[str],
     enable_detmap_overlay: bool = False,
-    fiber_ids=None,
     n_jobs: int = 16,
     pfsConfig_preloaded=None,
 ):
@@ -767,7 +750,6 @@ def build_2d_arrays_multi_spectrograph(
             spectrograph,
             arm,
             enable_detmap_overlay,
-            fiber_ids,
             pfsConfig_preloaded,
         )
         for spectrograph in spectrographs
