@@ -105,6 +105,7 @@ The toolbar has these tools: pan, box zoom, wheel zoom, undo, redo, reset, save,
 - Move mouse over image to see tooltip
 - Displays: wavelength, Fiber Index, Fiber ID, and flux value
 - Helps identify specific features
+- The tooltip appears a short distance beside the pointer, so it does not cover the feature that you point at
 
 **Reset**:
 

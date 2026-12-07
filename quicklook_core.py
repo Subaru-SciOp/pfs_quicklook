@@ -753,6 +753,36 @@ def build_2d_arrays_multi_spectrograph(
     )
 
 
+# Bokeh puts a hover tooltip one arrow length away from the pointer and reads
+# that length from these CSS variables. Without the arrow (hide_hover_arrow)
+# the length is only the gap that keeps the tooltip off the pixels around the
+# pointer. The tooltip element is a child of <body>, so only page-level CSS
+# reaches it.
+HOVER_TOOLTIP_CSS = """
+.bk-Tooltip:not(.bk-show-arrow) {
+  --tooltip-arrow-width: 32px;
+  --tooltip-arrow-height: 32px;
+}
+"""
+
+
+def hide_hover_arrow(plot, element):
+    """HoloViews plot hook that removes the arrow of the hover tooltip.
+
+    The tip of the arrow sits on the pointer, so the arrow and the tooltip
+    behind it cover the pixels that the user points at.
+    ``HOVER_TOOLTIP_CSS`` moves a tooltip without an arrow away from them.
+
+    Parameters
+    ----------
+    plot : holoviews.plotting.bokeh.element.ElementPlot
+        Plot with a hover tool
+    element : holoviews.Element
+        Element of the plot (unused)
+    """
+    plot.handles["hover"].show_arrow = False
+
+
 def _color_mapper_hook(on_mapper, key, stats):
     """Build a HoloViews plot hook that hands the Bokeh color mapper to on_mapper."""
 
@@ -882,7 +912,7 @@ def create_arm_view(
         ]
 
     stats = arm_image.stats
-    hooks = [refresh_on_doubletap] + (
+    hooks = [refresh_on_doubletap, hide_hover_arrow] + (
         [_color_mapper_hook(on_mapper, f"{arm}{spectrograph}", stats)]
         if on_mapper is not None
         else []
@@ -1375,7 +1405,7 @@ def build_1d_spectra_as_image(
         f"Created image: {n_fibers} fibers × {n_wavelength} wavelengths, plot size {plot_width}x{plot_height}"
     )
 
-    hooks = [refresh_on_doubletap] + (
+    hooks = [refresh_on_doubletap, hide_hover_arrow] + (
         [_color_mapper_hook(on_mapper, "1d_image", stats)]
         if on_mapper is not None
         else []
