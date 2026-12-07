@@ -52,25 +52,37 @@ class FakeRegistry:
 
 
 class FakeButler:
-    """Butler that counts itself open until it is closed"""
+    """Butler that counts itself open until it is closed, and then refuses to read"""
 
     def __init__(self, registry, collections):
         self.registry = registry
         # The collection of a visit is <base collection>/<visit>.
         self.visit = int(os.path.basename(collections[0])) if collections else None
+        self.closed = False
         registry.open_butlers += 1
 
     def get(self, name, *args, **kwargs):
+        self._refuse_if_closed()
         self.registry.read.append(name)
         if self.visit in self.registry.unreadable:
             raise self.registry.unreadable[self.visit]
         return self.registry.datasets[name]()
 
     def exists(self, name, data_id):
+        self._refuse_if_closed()
         return True
 
     def close(self):
-        self.registry.open_butlers -= 1
+        if not self.closed:
+            self.closed = True
+            self.registry.open_butlers -= 1
+
+    def _refuse_if_closed(self):
+        # The real Butler raises the same error.
+        if self.closed:
+            raise RuntimeError(
+                "Attempted to use a Butler instance which has been closed."
+            )
 
     def __enter__(self):
         return self
