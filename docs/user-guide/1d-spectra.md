@@ -47,7 +47,7 @@ Shows selected fiber spectra as interactive line plots:
 
 [![1D Gallery View](../img/screenshot_pfsmerged.png)](../img/screenshot_pfsmerged.png)
 
-The screenshot shows all 1D spectra of the visit (`pfsMerged`) as one image, one row for each fiber, with the hover tooltip and the display range selector.
+The screenshot shows all 1D spectra of the visit (`pfsMerged`) as one image, one row for each fiber, with the hover tooltip and the display range selector. The red ticks at the right edge mark the two fibers that are selected in the sidebar (see [Fiber Marks](#fiber-marks)).
 
 ### Creating the Gallery View
 
