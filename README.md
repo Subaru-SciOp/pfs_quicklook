@@ -19,7 +19,7 @@ This app replaces the previous Jupyter notebook-based quicklook tool ([check_qui
 - **Fiber configuration viewer** with interactive table and checkbox selection
 - **Three-way fiber selection**: Select fibers via table, OB Code, or Fiber ID widgets
 - **Interactive 2D/1D spectral visualization** with zoom, pan, and hover tools
-- **Fiber marks** on the 2D images that follow the selected fibers
+- **Fiber marks** on the 2D images and the 1D Image that follow the selected fibers
 - **Multi-user support** with per-session state isolation
 - **Automatic visit discovery** with configurable auto-refresh
 - **Parallel processing** of the 2D images, up to 16 arms at once
