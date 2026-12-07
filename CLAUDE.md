@@ -27,7 +27,7 @@ python -m pytest tests -q
 
 `tests/test_app_callbacks.py` runs `app.py` in a fake Bokeh session and calls its callbacks. No server and no real data are needed. Use it for every change to a callback. The tests that need the stack skip themselves without it.
 
-Launch with `bash launch_app.bash` (production, port 5106, `--num-threads 8`) or `bash launch_app.bash dev` (port 5206, `--dev` auto-reload). The URL is `http://<PFS_APP_HOSTNAME>:<port>/quicklook`. The script exits with status 0 and starts nothing when `hostname -f` differs from `PFS_APP_HOSTNAME`.
+Launch with `bash launch_app.bash` (production, port 5106, `--num-threads 8`) or `bash launch_app.bash dev` (port 5206, `--dev` auto-reload). The URL is `http://<PFS_APP_HOSTNAME>:<port>/quicklook/app`. The script exits with status 0 and starts nothing when `hostname -f` differs from `PFS_APP_HOSTNAME`.
 
 For a test server, run `python -m panel serve app.py --port <free port> --static-dirs assets=./assets` and open `http://localhost:<port>/app`. Panel accepts only the `localhost:<port>` websocket origin by default.
 

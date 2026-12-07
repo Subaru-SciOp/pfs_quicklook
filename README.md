@@ -47,7 +47,7 @@ cp .env.example .env
 bash ./launch_app.bash
 
 # Access in browser
-# http://<your_server_hostname>:5106/quicklook
+# http://<your_server_hostname>:5106/quicklook/app
 ```
 
 For detailed installation instructions, see **[Setup Guide](docs/setup.md)**.
