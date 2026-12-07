@@ -62,7 +62,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 
 ### Butler
 
-- A live `Butler` holds one PostgreSQL connection to the registry until it is closed or garbage collected. A Butler that goes out of scope keeps the connection until the cyclic garbage collector runs, so use `with Butler(...) as butler:` for a short query. Do not keep Butlers in the session state or in a cache (#116).
+- A live `Butler` holds one PostgreSQL connection to the registry until it is closed or garbage collected. A Butler that goes out of scope keeps the connection until the cyclic garbage collector runs, so open every Butler in a `with` block. `open_butler` does this for the collection of a visit. Read the datasets inside the block and work on them after it. Do not keep Butlers in the session state or in a cache (#116, #142).
 - Do not call `queryCollections` to find visits. It reads every collection of the repository (8.8 s for 64,615 collections) and slows the other threads (#105). Visit discovery lists the directories of `<datastore>/<base collection>` instead.
 - The PFS Butler has no `exposure` dimension. The observation time of a visit is the `timespan` of its registry `visit` record. The run directories `<visit>/YYYYMMDDThhmmssZ` carry the time of a reduction run, and a visit can have runs on later days (#136).
 - A dataset that a visit does not have raises `lsst.daf.butler.DatasetNotFoundError`. Test for the exception type, not for the message text.

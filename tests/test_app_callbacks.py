@@ -137,6 +137,31 @@ def test_a_failed_load_leaves_no_visit_loaded(app, butlers):
     assert app.toasts[-1] == ("warning", "Load data first.")
 
 
+def test_load_visit_leaves_no_butler_open(app, butlers):
+    # A live Butler holds a registry connection (#116, #142).
+    load(app, VISIT)
+
+    assert butlers.open_butlers == 0
+
+
+def test_a_failed_load_leaves_no_butler_open(app, butlers):
+    butlers.unreadable[VISIT] = LookupError("cannot be read")
+
+    load(app, VISIT)
+
+    assert butlers.open_butlers == 0
+
+
+@pytest.mark.parametrize("callback", ["plot_1d_callback", "plot_1d_image_callback"])
+def test_a_1d_plot_leaves_no_butler_open(app, butlers, callback):
+    load(app, VISIT)
+    select_fibers(app, [2])
+
+    app.ns[callback]()
+
+    assert butlers.open_butlers == 0
+
+
 def test_load_visit_offers_the_fibers_of_the_visit(app):
     load(app, VISIT)
 
@@ -690,3 +715,4 @@ def test_an_arm_that_cannot_be_built_has_failed(butlers):
     result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "b")
 
     assert result == qc.FailedArm(1, "b", "disk on fire")
+    assert butlers.open_butlers == 0
