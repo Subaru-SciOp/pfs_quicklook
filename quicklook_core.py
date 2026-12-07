@@ -285,147 +285,142 @@ def discover_visits(
         f"Discovering visits for date: {obsdate_utc} (cached: {len(cached_visits)})"
     )
 
+    # The registry has the same visits as collections, but queryCollections reads
+    # every collection of the repository to match them and starves the other
+    # threads while it does (#105).
     try:
-        # The registry has the same visits as collections, but queryCollections reads
-        # every collection of the repository to match them and starves the other
-        # threads while it does (#105).
-        all_visits = [
-            int(name)
-            for name in os.listdir(os.path.join(datastore, base_collection))
-            if len(name) == 6 and name.isdigit()
-        ]
-
-        # Separate cached and new visits
-        cached_valid_visits = []
-        new_visits = []
-
-        for visit in all_visits:
-            if visit in cached_visits:
-                # Check if cached date matches current filter
-                if cached_visits[visit] == obsdate_utc:
-                    cached_valid_visits.append(visit)
-                    logger.debug(f"Visit {visit} found in cache (date matches)")
-                else:
-                    # Date filter changed, need to re-check
-                    new_visits.append(visit)
-                    logger.debug(
-                        f"Visit {visit} in cache but date changed ({cached_visits[visit]} -> {obsdate_utc})"
-                    )
-            else:
-                new_visits.append(visit)
-
-        logger.info(
-            f"Total visits: {len(all_visits)}, cached: {len(cached_valid_visits)}, new: {len(new_visits)}"
-        )
-
-        # Filter new visits by observation date by parsing directory names
-        def check_visit_date(visit):
-            """Check if visit matches the observation date by parsing directory structure
-
-            The data is stored like {datastore}/{base_collection}/{visit}/YYYYMMDDThhmmssZ
-            We can extract the date directly from the timestamp directory name instead
-            of calling Butler, which is much faster (~100x speedup).
-            """
-            try:
-                visit_path = os.path.join(datastore, base_collection, str(visit))
-
-                # List subdirectories (timestamp directories like "20250521T111558Z")
-                if not os.path.exists(visit_path):
-                    logger.debug(f"Visit path does not exist: {visit_path}")
-                    return (visit, None)
-
-                # List subdirectories matching timestamp pattern (YYYYMMDDThhmmssZ)
-                # Filter upfront to only include valid timestamp directories
-                subdirs = [
-                    d
-                    for d in os.listdir(visit_path)
-                    if (
-                        os.path.isdir(os.path.join(visit_path, d))
-                        and not d.startswith(".")  # Exclude hidden directories
-                        and not d.endswith(".dmQa")  # Skip QA directories
-                        and len(d) >= 15  # Full format is YYYYMMDDThhmmssZ (16 chars)
-                        and d[8] == "T"  # T at position 8
-                        and d[:8].isdigit()  # YYYYMMDD is numeric
-                        and d[9:15].isdigit()  # hhmmss is numeric
-                    )
-                ]
-
-                if not subdirs:
-                    logger.debug(f"No timestamp directories found in {visit_path}")
-                    return (visit, None)
-
-                # Sort subdirectories to ensure deterministic selection
-                # Use the most recent timestamp (last alphabetically)
-                subdirs.sort()
-                timestamp_dir = subdirs[-1]
-
-                # Parse date from timestamp (format: YYYYMMDDThhmmssZ)
-                # Extract YYYY-MM-DD from YYYYMMDDThhmmssZ
-                # Use direct string slicing for maximum performance (~100x faster than datetime.strptime)
-                date_str = timestamp_dir[:8]  # YYYYMMDD
-                # Convert to YYYY-MM-DD format
-                obstime = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
-                logger.debug(
-                    f"Visit {visit} observation date: {obstime} (from {timestamp_dir})"
-                )
-
-                if obstime == obsdate_utc:
-                    logger.debug(f"Visit {visit} date {obstime} matches {obsdate_utc}")
-                    return (visit, obsdate_utc)
-
-                return (visit, None)
-            except Exception as e:
-                logger.warning(f"Failed to check visit {visit}: {e}")
-                return (visit, None)
-
-        # Only check new visits if there are any
-        new_valid_visits = []
-        updated_cache = cached_visits.copy()
-
-        if new_visits:
-            # Parallel processing with max 32 threads
-            # Use threading backend for I/O-bound filesystem operations
-            # (avoids process spawning overhead and potential worker timeout issues)
-            logger.info(
-                f"Checking {len(new_visits)} new visits for date: {obsdate_utc}"
-            )
-            results = Parallel(
-                n_jobs=min(32, len(new_visits)),
-                backend="threading",  # Use threading instead of multiprocessing for I/O operations
-                verbose=1,
-                timeout=300,  # 5-minute timeout to handle filesystem I/O delays
-            )(delayed(check_visit_date)(visit) for visit in new_visits)
-
-            # Update cache and collect valid visits
-            for visit, date in results:
-                if date is not None:
-                    new_valid_visits.append(visit)
-                    updated_cache[visit] = date
-                else:
-                    # Visit doesn't match date filter, remove from cache if present
-                    updated_cache.pop(visit, None)
-
-            logger.info(
-                f"Found {len(new_valid_visits)} new valid visits out of {len(new_visits)} checked"
-            )
-        else:
-            logger.info("No new visits to check")
-
-        # Combine cached and new valid visits
-        all_valid_visits = cached_valid_visits + new_valid_visits
-
-        # Sort in descending order (newest first) and return as list
-        visit_list = sorted(all_valid_visits, reverse=True)
-        logger.info(
-            f"Total valid visits: {len(visit_list)} (cached: {len(cached_valid_visits)}, new: {len(new_valid_visits)})"
-        )
-
-        return visit_list, updated_cache
-
-    except Exception as e:
-        logger.error(f"Error discovering visits: {e}")
-        logger.warning("Falling back to empty visit list")
+        names = os.listdir(os.path.join(datastore, base_collection))
+    except FileNotFoundError:
+        logger.warning(f"No directory for base collection {base_collection}")
         return [], cached_visits
+    all_visits = [int(name) for name in names if len(name) == 6 and name.isdigit()]
+
+    # Separate cached and new visits
+    cached_valid_visits = []
+    new_visits = []
+
+    for visit in all_visits:
+        if visit in cached_visits:
+            # Check if cached date matches current filter
+            if cached_visits[visit] == obsdate_utc:
+                cached_valid_visits.append(visit)
+                logger.debug(f"Visit {visit} found in cache (date matches)")
+            else:
+                # Date filter changed, need to re-check
+                new_visits.append(visit)
+                logger.debug(
+                    f"Visit {visit} in cache but date changed ({cached_visits[visit]} -> {obsdate_utc})"
+                )
+        else:
+            new_visits.append(visit)
+
+    logger.info(
+        f"Total visits: {len(all_visits)}, cached: {len(cached_valid_visits)}, new: {len(new_visits)}"
+    )
+
+    # Filter new visits by observation date by parsing directory names
+    def check_visit_date(visit):
+        """Check if visit matches the observation date by parsing directory structure
+
+        The data is stored like {datastore}/{base_collection}/{visit}/YYYYMMDDThhmmssZ
+        We can extract the date directly from the timestamp directory name instead
+        of calling Butler, which is much faster (~100x speedup).
+        """
+        try:
+            visit_path = os.path.join(datastore, base_collection, str(visit))
+
+            # List subdirectories (timestamp directories like "20250521T111558Z")
+            if not os.path.exists(visit_path):
+                logger.debug(f"Visit path does not exist: {visit_path}")
+                return (visit, None)
+
+            # List subdirectories matching timestamp pattern (YYYYMMDDThhmmssZ)
+            # Filter upfront to only include valid timestamp directories
+            subdirs = [
+                d
+                for d in os.listdir(visit_path)
+                if (
+                    os.path.isdir(os.path.join(visit_path, d))
+                    and not d.startswith(".")  # Exclude hidden directories
+                    and not d.endswith(".dmQa")  # Skip QA directories
+                    and len(d) >= 15  # Full format is YYYYMMDDThhmmssZ (16 chars)
+                    and d[8] == "T"  # T at position 8
+                    and d[:8].isdigit()  # YYYYMMDD is numeric
+                    and d[9:15].isdigit()  # hhmmss is numeric
+                )
+            ]
+
+            if not subdirs:
+                logger.debug(f"No timestamp directories found in {visit_path}")
+                return (visit, None)
+
+            # Sort subdirectories to ensure deterministic selection
+            # Use the most recent timestamp (last alphabetically)
+            subdirs.sort()
+            timestamp_dir = subdirs[-1]
+
+            # Parse date from timestamp (format: YYYYMMDDThhmmssZ)
+            # Extract YYYY-MM-DD from YYYYMMDDThhmmssZ
+            # Use direct string slicing for maximum performance (~100x faster than datetime.strptime)
+            date_str = timestamp_dir[:8]  # YYYYMMDD
+            # Convert to YYYY-MM-DD format
+            obstime = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
+            logger.debug(
+                f"Visit {visit} observation date: {obstime} (from {timestamp_dir})"
+            )
+
+            if obstime == obsdate_utc:
+                logger.debug(f"Visit {visit} date {obstime} matches {obsdate_utc}")
+                return (visit, obsdate_utc)
+
+            return (visit, None)
+        except Exception as e:
+            logger.warning(f"Failed to check visit {visit}: {e}")
+            return (visit, None)
+
+    # Only check new visits if there are any
+    new_valid_visits = []
+    updated_cache = cached_visits.copy()
+
+    if new_visits:
+        # Parallel processing with max 32 threads
+        # Use threading backend for I/O-bound filesystem operations
+        # (avoids process spawning overhead and potential worker timeout issues)
+        logger.info(
+            f"Checking {len(new_visits)} new visits for date: {obsdate_utc}"
+        )
+        results = Parallel(
+            n_jobs=min(32, len(new_visits)),
+            backend="threading",  # Use threading instead of multiprocessing for I/O operations
+            verbose=1,
+            timeout=300,  # 5-minute timeout to handle filesystem I/O delays
+        )(delayed(check_visit_date)(visit) for visit in new_visits)
+
+        # Update cache and collect valid visits
+        for visit, date in results:
+            if date is not None:
+                new_valid_visits.append(visit)
+                updated_cache[visit] = date
+            else:
+                # Visit doesn't match date filter, remove from cache if present
+                updated_cache.pop(visit, None)
+
+        logger.info(
+            f"Found {len(new_valid_visits)} new valid visits out of {len(new_visits)} checked"
+        )
+    else:
+        logger.info("No new visits to check")
+
+    # Combine cached and new valid visits
+    all_valid_visits = cached_valid_visits + new_valid_visits
+
+    # Sort in descending order (newest first) and return as list
+    visit_list = sorted(all_valid_visits, reverse=True)
+    logger.info(
+        f"Total valid visits: {len(visit_list)} (cached: {len(cached_valid_visits)}, new: {len(new_valid_visits)})"
+    )
+
+    return visit_list, updated_cache
 
 
 def load_visit_data(
