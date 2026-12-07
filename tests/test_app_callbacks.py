@@ -356,6 +356,7 @@ def show_2d(app, monkeypatch, arms_by_spectrograph):
 
     def fake_build(**kwargs):
         requested.update(kwargs)
+        app.ns["tabs"].active = 0
         return results
 
     monkeypatch.setitem(
@@ -477,3 +478,53 @@ def test_2d_images_need_a_spectrograph(app, monkeypatch):
 
     assert app.toasts == [("warning", "Select at least one spectrograph.")]
     assert not app.ns["btn_plot_2d"].disabled
+
+
+def test_2d_images_end_on_the_2d_tab_with_the_buttons_enabled(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": MISSING}})
+
+    assert app.ns["tabs"].active == 1
+    assert app.ns["status_text"].object == f"**2D plot created for visit {VISIT}**"
+    assert plot_buttons_disabled(app) == [False, False, False]
+    assert not app.ns["btn_load_data"].disabled
+
+
+def test_2d_images_order_the_tabs_by_spectrograph_number(app, monkeypatch):
+    requested = show_2d(
+        app,
+        monkeypatch,
+        {
+            3: {"b": None, "r": MISSING, "n": MISSING, "m": MISSING},
+            1: {"b": None, "r": MISSING, "n": MISSING, "m": MISSING},
+        },
+    )
+
+    assert list(shown_2d(app)) == ["SM1", "SM3"]
+    assert requested["spectrographs"] == [1, 3]
+    assert "- spectrographs: SM1, SM3\n" in app.ns["log_md"].object
+
+
+class ButlerThatRaises:
+    def __init__(self, error):
+        self.error = error
+
+    def get(self, name, *args, **kwargs):
+        raise self.error
+
+
+def test_an_arm_without_a_dataset_is_missing(monkeypatch):
+    error = qc.DatasetNotFoundError("Dataset calexp could not be found")
+    monkeypatch.setattr(qc, "get_butler", lambda *args: ButlerThatRaises(error))
+
+    result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "m")
+
+    assert result == qc.MissingArm(1, "m")
+
+
+def test_an_arm_that_cannot_be_built_has_failed(monkeypatch):
+    error = RuntimeError("disk on fire")
+    monkeypatch.setattr(qc, "get_butler", lambda *args: ButlerThatRaises(error))
+
+    result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "b")
+
+    assert result == qc.FailedArm(1, "b", "disk on fire")
