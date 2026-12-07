@@ -46,12 +46,22 @@ NotificationArea._scripts = {
 
 # BokehJS turns a button press held for 300 ms without a 5 px move into a
 # press gesture and then ignores the drag, so a box zoom that starts after a
-# pause draws no rectangle (#155). No tool of the app uses the press gesture.
-# 2147483647 ms is the longest delay that setTimeout takes.
+# pause draws no rectangle (#155). The toolbar buttons of box zoom, pan and
+# save open their menu with the same gesture, so it is turned off only for the
+# plot canvas, the one UIGestures that BokehJS creates with must_be_target.
+# A second run wraps the wrapper with the same test, which changes nothing.
+# test_bokehjs_has_the_names_of_the_press_gesture_patch fails if these private
+# names change.
 pn.state.curdoc.js_on_event(
     "document_ready",
     CustomJS(
-        code='Bokeh.require("core/ui_gestures").UIGestures.press_threshold = 2147483647'
+        code="""
+const gestures = Bokeh.require("core/ui_gestures").UIGestures.prototype;
+const start_timeout = gestures._start_timeout;
+gestures._start_timeout = function () {
+  if (!this.must_be_target) start_timeout.call(this);
+};
+"""
     ),
 )
 
