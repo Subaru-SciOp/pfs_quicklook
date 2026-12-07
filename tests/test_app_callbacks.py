@@ -25,6 +25,7 @@ DATE = "2026-11-19"
 
 VISIT, OTHER_VISIT = 100001, 100002
 CONFIG_FIBERS = [1, 2, 3, 4]
+OB_CODES = {1: "eng", 2: "star", 3: "galaxy", 4: "galaxy"}
 MERGED_FIBERS = [2, 3, 4]
 N_PIXELS = 20
 PLOT_BUTTONS = ("btn_plot_2d", "btn_plot_1d", "btn_plot_1d_image")
@@ -42,7 +43,7 @@ class FakePfsConfig:
         n = len(fiber_ids)
         self.fiberId = np.array(fiber_ids, dtype=np.int32)
         self.objId = np.array([1000 + f for f in fiber_ids], dtype=np.int64)
-        self.obCode = np.array([f"ob{f}" for f in fiber_ids])
+        self.obCode = np.array([OB_CODES[f] for f in fiber_ids])
         self.ra = np.full(n, 150.0)
         self.dec = np.full(n, 2.0)
         self.catId = np.ones(n, dtype=np.int32)
@@ -170,6 +171,86 @@ def test_load_visit_offers_the_fibers_of_the_visit(app):
     load(app, VISIT)
 
     assert app.ns["fibers_mc"].options == CONFIG_FIBERS
+
+
+def selection(app):
+    """The selected OB codes, fibers, and fibers of the checked table rows."""
+    table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+    return (
+        app.ns["obcode_mc"].value,
+        app.ns["fibers_mc"].value,
+        table.value.iloc[table.selection]["fiberId"].tolist(),
+    )
+
+
+def check_table_rows(app, rows):
+    app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0].selection = rows
+
+
+def test_choosing_an_ob_code_selects_its_fibers_and_table_rows(app):
+    load(app, VISIT)
+
+    app.ns["obcode_mc"].value = ["galaxy"]
+
+    assert selection(app) == (["galaxy"], [3, 4], [3, 4])
+
+
+def test_choosing_fibers_selects_their_ob_codes_and_table_rows(app):
+    load(app, VISIT)
+
+    select_fibers(app, [2, 3])
+
+    assert selection(app) == (["galaxy", "star"], [2, 3], [2, 3])
+
+
+def test_checking_table_rows_selects_their_fibers_and_ob_codes(app):
+    load(app, VISIT)
+
+    check_table_rows(app, [0, 3])
+
+    assert selection(app) == (["eng", "galaxy"], [1, 4], [1, 4])
+
+
+def test_unchecking_every_table_row_clears_the_selection(app):
+    load(app, VISIT)
+    check_table_rows(app, [1])
+
+    check_table_rows(app, [])
+
+    assert selection(app) == ([], [], [])
+
+
+def test_clear_selection_clears_ob_codes_fibers_and_table_rows(app):
+    load(app, VISIT)
+    select_fibers(app, [2, 3])
+
+    app.ns["clear_selection_callback"]()
+
+    assert selection(app) == ([], [], [])
+    assert app.toasts[-1] == ("info", "Selection cleared")
+
+
+def test_a_newly_loaded_visit_has_no_selection(app):
+    load(app, VISIT)
+    select_fibers(app, [2, 3])
+
+    load(app, OTHER_VISIT)
+
+    assert selection(app) == ([], [], [])
+
+
+def test_reset_forgets_the_visit_and_offers_every_fiber_again(app):
+    load(app, VISIT)
+    select_fibers(app, [2, 3])
+
+    app.ns["reset_app"]()
+
+    assert app.ns["pane_pfsconfig"].objects == []
+    assert app.ns["obcode_mc"].value == []
+    assert app.ns["obcode_mc"].options == []
+    assert app.ns["fibers_mc"].value == []
+    assert app.ns["fibers_mc"].options == list(range(1, 2605))
+    assert plot_buttons_disabled(app) == [True, True, True]
 
 
 def test_1d_spectra_plots_the_fibers_that_have_a_spectrum(app):
