@@ -415,15 +415,13 @@ def test_the_page_moves_the_arrowless_tooltips_away_from_the_pointer(app):
     assert "--tooltip-arrow-height: 32px" in rule
 
 
-def test_a_drag_after_a_long_press_is_not_a_press_gesture(app):
-    sets_threshold = re.compile(
-        r'Bokeh\.require\("core/ui_gestures"\)'
-        r"\.UIGestures\.press_threshold = 2147483647\b"
-    )
-
+def test_only_the_plot_canvas_loses_the_press_gesture(app):
     callbacks = app.doc.callbacks.js_event_callbacks["document_ready"]
 
-    assert len([cb for cb in callbacks if sets_threshold.search(cb.code)]) == 1
+    (patch,) = [cb.code for cb in callbacks if "core/ui_gestures" in cb.code]
+    assert "press_threshold" not in patch
+    assert "_start_timeout" in patch
+    assert "must_be_target" in patch
 
 
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
