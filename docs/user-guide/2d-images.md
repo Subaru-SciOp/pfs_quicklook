@@ -64,7 +64,7 @@ The 2D Images tab contains sub-tabs for each selected spectrograph:
 - **SM3**: Spectrograph Module 3
 - **SM4**: Spectrograph Module 4
 
-Only tabs for selected spectrographs are shown. A selected spectrograph with no image gets no tab ([#130](https://github.com/Subaru-SciOp/pfs_quicklook/issues/130)).
+Only tabs for selected spectrographs are shown. A selected spectrograph whose arms all have no data gets no tab. A selected spectrograph that has no image because its arms failed gets a tab that lists the error of each arm. The toast and the status display then name it, for example "Failed: SM3".
 
 ### Arm Arrangement
 
@@ -253,7 +253,7 @@ For performance:
 
 **Solutions**:
 
-1. Read the error toast ("Failed to show 2D image: ..."). The 2D Images tab shows the same error after "Error:". The Log tab does not show errors
+1. Read the error toast ("Failed to show 2D image: ..."). If the toast names spectrographs, for example "Failed to show 2D image: SM1, SM3 (see the tabs)", the tab of each spectrograph lists the error of each arm. Otherwise the 2D Images tab shows the same error after "Error:". The Log tab does not show errors
 2. Verify all required data products exist in Butler datastore
 3. Read the notes below the images for arms that are missing or failed
 4. Try reloading visit data and plotting again
