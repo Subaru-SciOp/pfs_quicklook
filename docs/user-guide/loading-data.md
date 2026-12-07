@@ -147,7 +147,7 @@ You can continue working with loaded data while the visit list refreshes.
 
 ### Single Visit Only
 
-**Currently**: Only one visit can be loaded at a time.
+Only one visit can be loaded at a time.
 
 If you load a new visit:
 

@@ -178,7 +178,7 @@ visit_mc = pn.widgets.MultiChoice(
     sizing_mode="stretch_width",
 )
 
-# Stands in for single-visit mode until multi-visit stacking exists
+# Only one visit can be loaded at a time, so a new pick replaces the old one.
 def keep_last_visit(event):
     if len(event.new) > 1:
         visit_mc.value = event.new[-1:]

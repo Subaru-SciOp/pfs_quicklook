@@ -414,7 +414,7 @@ The y-axis range is automatically calculated using:
 - A margin below the 0.5th percentile of 10% of the range, and a margin above the 99.9th percentile of 50% of the range, to leave room for emission lines
 - If fewer than 10 pixels remain, the minimum and maximum of all flux values
 
-**Note**: If specific y-axis limits are needed, this feature is not currently available in the UI.
+**Note**: There is no control for y-axis limits. Use box zoom or wheel zoom to change the range.
 
 ## Current Limitations
 
@@ -428,7 +428,7 @@ The save button exports the current view as a PNG. There is no HTML, CSV or FITS
 
 ### Spectral Line Tools
 
-There is no line identification and no line measurement. Neither is planned.
+There is no line identification and no line measurement. A line identification overlay is not planned until a user asks for it. Line measurements, such as redshift or equivalent width, are outside the scope of a quick look.
 
 ## Troubleshooting
 

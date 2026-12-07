@@ -34,7 +34,7 @@ The web application provides significant improvements:
 - ✅ **Interactive UI**: Modern web interface with HoloViews/Bokeh
 
 ### What Was Lost
-- ❌ Multi-visit stacking (planned for future web app release)
+- ❌ Multi-visit stacking (not planned until a user asks, see [issue #133](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133))
 - ❌ Matplotlib cursor interaction (replaced with Bokeh hover tools)
 
 ## Code Metrics Comparison
@@ -57,9 +57,7 @@ The web app is ~6× larger in code but provides ~15× more functionality when ac
 
 ## Technical Details
 
-For detailed technical comparison and development notes, see [CLAUDE.md](../CLAUDE.md) sections:
-- Code Efficiency Analysis
-- Original Source Reference
+For development notes on the web app, see [CLAUDE.md](../CLAUDE.md).
 
 ## Historical Context
 
