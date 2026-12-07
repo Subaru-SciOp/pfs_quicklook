@@ -96,6 +96,16 @@ The **Display range** buttons above the SM tabs set which pixel values map to th
 
 All modes are linear. Changing the selection does not re-read data or resend the images: only the color limits are sent to your browser. The browser then recolors the images in the visible SM tab. This takes a fraction of a second, because each image is at screen resolution (see [Hover](#hover)).
 
+## Fiber Marks
+
+The 2D images mark the fibers that you select in the sidebar. Each selected fiber gets two thin red lines, one on each side of its trace. The lines run 3 pixels from the trace centre, between the neighbouring traces, so they do not cover the spectrum. Use the marks to find a feature that you saw in a 1D spectrum on the detector.
+
+The marks follow the selection. Choose fibers by Fiber ID, by OB Code, or in the Target Info table, and the lines appear on the images at once, without a new "Show 2D Images". Clear Selection removes them. Fibers that you select before you click "Show 2D Images" are marked when the images appear. A fiber is marked only on the arms of its own spectrograph.
+
+The marks do not depend on the **Detector Map Overlay** switch. The switch only adds Fiber ID and Wavelength to the hover tooltip.
+
+The marks are off when more than 100 fibers are selected, because the lines would cover the image. A note next to "Display range:" gives the number of selected fibers. The marks return when the selection is back at 100 fibers or fewer.
+
 ## Interactive Controls
 
 Each 2D image plot provides interactive controls through the Bokeh toolbar:
@@ -302,10 +312,6 @@ Fiber ID and Wavelength appear in the tooltip only if the **Detector Map Overlay
 4. Consider monitor resolution and browser window size
 
 ## Current Limitations
-
-### DetectorMap Overlay Shows No Traces
-
-The **Detector Map Overlay** switch adds Fiber ID and Wavelength to the hover tooltip. It does not draw fiber traces on the image, and it does not highlight the fibers selected in the sidebar. The fibers selected in the sidebar have no effect on the 2D images. Marking the selected fibers is planned ([issue #144](https://github.com/Subaru-SciOp/pfs_quicklook/issues/144)).
 
 ### Export Functionality
 

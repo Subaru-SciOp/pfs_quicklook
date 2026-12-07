@@ -36,7 +36,6 @@ The web application provides significant improvements:
 ### What Was Lost
 - ❌ Multi-visit stacking (not planned until a user asks, see [issue #133](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133))
 - ❌ Matplotlib cursor interaction (replaced with Bokeh hover tools)
-- ❌ Marks of the chosen fibers on the 2D image (planned, see [issue #144](https://github.com/Subaru-SciOp/pfs_quicklook/issues/144))
 
 ## Code Metrics Comparison
 
