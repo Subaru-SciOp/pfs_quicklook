@@ -350,6 +350,7 @@ def test_the_page_moves_the_arrowless_tooltips_away_from_the_pointer(app):
 
     assert ":not(.bk-show-arrow)" in rule
     assert "--tooltip-arrow-width: 32px" in rule
+    assert "--tooltip-arrow-height: 32px" in rule
 
 
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
