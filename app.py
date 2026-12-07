@@ -375,10 +375,6 @@ def show_loading_spinner(message, tab_index=None):
         pane_1d.objects = [overlay]
 
 
-def hide_loading_spinner():
-    """No-op placeholder retained for backward compatibility."""
-
-
 # --- Callbacks ---
 def clear_color_mappers(group=None):
     """Forget registered color mappers of ``group`` (all groups if None)."""
@@ -496,7 +492,6 @@ def load_data_callback(event=None):
         # Create pfsConfig DataFrame and display in Tabulator
         df_pfsconfig = create_pfsconfig_dataframe(pfsConfig)
         logger.info(f"Created pfsConfig DataFrame with shape: {df_pfsconfig.shape}")
-        logger.info(f"DataFrame columns: {df_pfsconfig.columns.tolist()}")
 
         # Style function to highlight different fiber types
         def style_science_bad_fibers(row):
@@ -940,7 +935,6 @@ def plot_2d_callback(event=None):
         logger.error(f"Failed to show 2D image: {e}")
         status_text.object = "**Error creating 2D plot**"
     finally:
-        hide_loading_spinner()
         toggle_buttons(disabled=False, include_load=True)
         logger.info(f"Show 2D Images completed in {time.time() - start_time:.2f} seconds")
 
@@ -1055,8 +1049,6 @@ def plot_1d_callback(event=None):
         logger.error(f"Failed to show 1D spectra: {e}")
         status_text.object = "**Error creating 1D plot**"
     finally:
-        # Hide loading spinner and re-enable buttons after processing
-        hide_loading_spinner()
         toggle_buttons(disabled=False, include_load=True)
 
         # Log execution time
@@ -1161,8 +1153,6 @@ def plot_1d_image_callback(event=None):
         logger.error(f"Failed to create 1D spectra image: {e}")
         status_text.object = "**Error creating 1D spectra image**"
     finally:
-        # Hide loading spinner and re-enable buttons after processing
-        hide_loading_spinner()
         toggle_buttons(disabled=False, include_load=True)
 
         # Log execution time

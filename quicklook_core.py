@@ -102,12 +102,27 @@ def parse_obsdate_utc(env_value):
 # Load configuration file
 load_dotenv(override=True, verbose=True)
 
-DATASTORE = os.environ.get("PFS_DATASTORE", "/work/datastore")
-BASE_COLLECTION = os.environ.get("PFS_BASE_COLLECTION", "u/obsproc/s25a/20250520b")
-OBSDATE_UTC = parse_obsdate_utc(os.environ.get("PFS_OBSDATE_UTC"))
-VISIT_REFRESH_INTERVAL = int(
-    os.environ.get("PFS_VISIT_REFRESH_INTERVAL", "300")
-)  # seconds, 0 = disabled
+
+def _config_from_environment():
+    """Read the configuration from the environment, applying the defaults
+
+    Returns
+    -------
+    tuple
+        (datastore, base_collection, obsdate_utc, refresh_interval); the
+        refresh interval is in seconds, 0 = disabled
+    """
+    return (
+        os.environ.get("PFS_DATASTORE", "/work/datastore"),
+        os.environ.get("PFS_BASE_COLLECTION", "u/obsproc/s25a/20250520b"),
+        parse_obsdate_utc(os.environ.get("PFS_OBSDATE_UTC")),
+        int(os.environ.get("PFS_VISIT_REFRESH_INTERVAL", "300")),
+    )
+
+
+DATASTORE, BASE_COLLECTION, OBSDATE_UTC, VISIT_REFRESH_INTERVAL = (
+    _config_from_environment()
+)
 
 # Constants
 ARM_NAMES = {"b": "Blue", "r": "Red", "n": "NIR", "m": "Medium-Red"}
@@ -131,13 +146,14 @@ def reload_config():
     Notes
     -----
     Called on each session start to allow runtime configuration changes
-    without restarting the application.
+    without restarting the application. A key deleted from ``.env`` keeps its
+    old value until the server restarts, because ``load_dotenv`` never removes
+    a variable from the environment.
     """
     load_dotenv(override=True, verbose=True)
-    datastore = os.environ.get("PFS_DATASTORE", "/work/datastore")
-    base_collection = os.environ.get("PFS_BASE_COLLECTION", "u/obsproc/s25a/20250520b")
-    obsdate_utc = parse_obsdate_utc(os.environ.get("PFS_OBSDATE_UTC"))
-    refresh_interval = int(os.environ.get("PFS_VISIT_REFRESH_INTERVAL", "300"))
+    datastore, base_collection, obsdate_utc, refresh_interval = (
+        _config_from_environment()
+    )
     logger.info(
         f"Config reloaded - DATASTORE: {datastore}, BASE_COLLECTION: {base_collection}, "
         f"OBSDATE_UTC: {obsdate_utc}, VISIT_REFRESH_INTERVAL: {refresh_interval}s"
@@ -146,26 +162,6 @@ def reload_config():
 
 
 # --- Helpers ---
-def make_data_id(visit: int, spectrograph: int, arm: str):
-    """Create Butler dataId dictionary
-
-    Parameters
-    ----------
-    visit : int
-        Visit number
-    spectrograph : int
-        Spectrograph number (1-4)
-    arm : str
-        Arm name ('b', 'r', 'n', or 'm')
-
-    Returns
-    -------
-    dict
-        Butler dataId with keys: visit, spectrograph, arm
-    """
-    return dict(visit=visit, spectrograph=spectrograph, arm=arm)
-
-
 def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
     """Return a Butler for the collection of the specified visit
 
@@ -656,7 +652,7 @@ def _build_single_2d_array(
         # Create new Butler instance for each thread to avoid database connection sharing
         # Butler's database connection (SQLAlchemy/PostgreSQL) is not thread-safe
         b = get_butler(datastore, base_collection, visit)
-        data_id = make_data_id(visit, spectrograph, arm)
+        data_id = dict(visit=visit, spectrograph=spectrograph, arm=arm)
 
         # data retrieval
         # Use pre-loaded pfsConfig if available (optimization to avoid redundant loads)
