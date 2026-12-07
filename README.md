@@ -78,11 +78,11 @@ Installation, configuration, and maintenance:
 Technical details and architecture:
 
 - **[CLAUDE.md](CLAUDE.md)** - Notes for developers: constraints, conventions, and how to run the tests
-- **[Roadmap](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133)** - Open items and ideas, tracked in GitHub issue #133
+- **[Issues](https://github.com/Subaru-SciOp/pfs_quicklook/issues)** - Bugs and planned work
 
-## TODO
+## Planned work
 
-Open items, such as multi-visit stacking, export, and more display options, are listed in [issue #133](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133).
+Planned work is in the [open issues](https://github.com/Subaru-SciOp/pfs_quicklook/issues). Multi-visit stacking is not implemented and is not planned until a user asks for it. [Issue #133](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133) records that decision and the other ideas that were dropped.
 
 ## Contact & Support
 

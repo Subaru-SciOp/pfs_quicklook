@@ -656,4 +656,4 @@ Gather the following information:
 - [Setup Guide](setup.md) - For installation and configuration issues
 - [User Guide](user-guide/index.md) - For usage questions
 - [CLAUDE.md](../CLAUDE.md) - Notes for developers: constraints, conventions, and how to run the tests
-- [Roadmap (issue #133)](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133) - Features that are not implemented yet
+- [Issues](https://github.com/Subaru-SciOp/pfs_quicklook/issues) - Known bugs and planned work

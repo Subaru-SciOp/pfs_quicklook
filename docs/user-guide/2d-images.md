@@ -305,17 +305,11 @@ Fiber ID and Wavelength appear in the tooltip only if the **Detector Map Overlay
 
 ### DetectorMap Overlay Shows No Traces
 
-The **Detector Map Overlay** switch adds Fiber ID and Wavelength to the hover tooltip. It does not draw fiber traces on the image, and it does not highlight the fibers selected in the sidebar. The fibers selected in the sidebar have no effect on the 2D images.
+The **Detector Map Overlay** switch adds Fiber ID and Wavelength to the hover tooltip. It does not draw fiber traces on the image, and it does not highlight the fibers selected in the sidebar. The fibers selected in the sidebar have no effect on the 2D images. Marking the selected fibers is planned ([issue #144](https://github.com/Subaru-SciOp/pfs_quicklook/issues/144)).
 
 ### Export Functionality
 
-PNG export via the save button is available, but:
-
-- No batch export of multiple images
-- No programmatic export for automation
-- Format limited to PNG (no FITS or other formats)
-
-These features are planned for future releases.
+The save button exports the current view as a PNG. There is no batch export, no export for automation, and no other format such as FITS. None of these is planned.
 
 ## See Also
 

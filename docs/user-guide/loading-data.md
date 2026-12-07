@@ -147,7 +147,7 @@ You can continue working with loaded data while the visit list refreshes.
 
 ### Single Visit Only
 
-**Currently**: Only one visit can be loaded at a time.
+Only one visit can be loaded at a time.
 
 If you load a new visit:
 
@@ -155,7 +155,7 @@ If you load a new visit:
 - All plots are removed
 - Fiber selections are reset
 
-**Future**: Multi-visit stacking is planned for a future release.
+Multi-visit stacking is not implemented and is not planned until a user asks for it.
 
 ### Visit Selection
 
