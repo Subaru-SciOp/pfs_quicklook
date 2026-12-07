@@ -137,7 +137,7 @@ DATASTORE, BASE_COLLECTION, OBSDATE_UTC, VISIT_REFRESH_INTERVAL = (
 
 # Constants
 MARK_COLOR = "#ff2d55"  # marks of the selected fibers on the 2D and 1D images
-MARK_ALPHA = 0.9
+MARK_ALPHA = 0.9  # not 1: the page theme replaces a value that is Bokeh's default
 ROW_MARKS_BORDER = 70  # px at the right of the 1D Image, so labels do not resize it
 ARM_NAMES = {"b": "Blue", "r": "Red", "n": "NIR", "m": "Medium-Red"}
 
