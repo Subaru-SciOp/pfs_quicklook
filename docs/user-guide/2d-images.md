@@ -130,6 +130,7 @@ The toolbar has these tools: pan, box zoom, wheel zoom, undo, redo, reset, save,
   - X, Y pixel coordinates
   - Raw Value at that position
   - Fiber ID and Wavelength (when the detector map overlay is on)
+- **Position**: The tooltip appears a short distance beside the pointer, so it does not cover the pixels that you point at
 
 The images are resampled to the size of the plot, and again each time you zoom or pan, so the browser never receives the full 4k × 4k image. This changes what the tooltip shows:
 

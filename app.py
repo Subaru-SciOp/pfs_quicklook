@@ -17,6 +17,7 @@ from quicklook_core import (
     ARM_NAMES,
     BASE_COLLECTION,
     DATASTORE,
+    HOVER_TOOLTIP_CSS,
     OBSDATE_UTC,
     VISIT_REFRESH_INTERVAL,
     FailedArm,
@@ -33,7 +34,7 @@ from quicklook_core import (
 )
 from version import __version__
 
-pn.extension("tabulator", notifications=True)
+pn.extension("tabulator", notifications=True, raw_css=[HOVER_TOOLTIP_CSS])
 
 # Panel (1.5.5 to at least 1.11.2) does not declare the loop variable of its
 # notification script, so the timer of an older toast dismisses the newest one.

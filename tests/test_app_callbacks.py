@@ -327,6 +327,32 @@ def test_1d_spectra_fails_when_no_selected_fiber_has_a_spectrum(butlers):
         )
 
 
+def hover_arrows(panel):
+    """Return ``show_arrow`` of the hover tool of each plot in a panel."""
+    return [
+        tool.show_arrow
+        for pane in panel.select(pn.pane.HoloViews)
+        for tool in hv.render(pane.object).tools
+        if isinstance(tool, HoverTool)
+    ]
+
+
+def test_the_1d_image_tooltip_has_no_arrow_on_the_pointer(app):
+    load(app, VISIT)
+
+    app.ns["plot_1d_image_callback"]()
+
+    assert hover_arrows(app.ns["pane_1d_image"]) == [False]
+
+
+def test_the_page_moves_the_arrowless_tooltips_away_from_the_pointer(app):
+    (rule,) = [css for css in pn.config.raw_css if ".bk-Tooltip" in css]
+
+    assert ":not(.bk-show-arrow)" in rule
+    assert "--tooltip-arrow-width: 32px" in rule
+    assert "--tooltip-arrow-height: 32px" in rule
+
+
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
     load(app, VISIT)
     butlers.unreadable[VISIT] = LookupError("cannot be read")
@@ -705,6 +731,12 @@ def test_2d_images_end_on_the_2d_tab_with_the_buttons_enabled(app, monkeypatch):
     assert app.ns["status_text"].object == f"**2D plot created for visit {VISIT}**"
     assert plot_buttons_disabled(app) == [False, False, False]
     assert not app.ns["btn_load_data"].disabled
+
+
+def test_2d_image_tooltips_have_no_arrow_on_the_pointer(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": None, "n": MISSING, "m": MISSING}})
+
+    assert hover_arrows(app.ns["pane_2d"]) == [False, False]
 
 
 def test_2d_images_order_the_tabs_by_spectrograph_number(app, monkeypatch):
