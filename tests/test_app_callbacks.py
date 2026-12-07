@@ -591,7 +591,6 @@ def test_2d_images_report_an_arm_that_failed_below_the_other_arms(app, monkeypat
     }
 
 
-@pytest.mark.xfail(strict=True, reason="#130")
 def test_2d_images_show_the_errors_of_a_spectrograph_without_any_image(
     app, monkeypatch
 ):
@@ -621,7 +620,6 @@ def test_2d_images_show_the_errors_of_a_spectrograph_without_any_image(
     assert requested["spectrographs"] == [1, 2, 3]
 
 
-@pytest.mark.xfail(strict=True, reason="#130")
 def test_2d_images_show_the_errors_when_every_spectrograph_failed(app, monkeypatch):
     show_2d(
         app,
