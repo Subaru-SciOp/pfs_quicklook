@@ -26,7 +26,8 @@ from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_
 
 # Configure logger with INFO level
 logger.remove()  # Remove default handler
-logger.add(sys.stdout, level="INFO")
+# diagnose=False keeps the values of local variables out of tracebacks
+logger.add(sys.stdout, level="INFO", diagnose=False)
 
 # Enable Bokeh backend for HoloViews
 hv.extension("bokeh")
@@ -102,12 +103,27 @@ def parse_obsdate_utc(env_value):
 # Load configuration file
 load_dotenv(override=True, verbose=True)
 
-DATASTORE = os.environ.get("PFS_DATASTORE", "/work/datastore")
-BASE_COLLECTION = os.environ.get("PFS_BASE_COLLECTION", "u/obsproc/s25a/20250520b")
-OBSDATE_UTC = parse_obsdate_utc(os.environ.get("PFS_OBSDATE_UTC"))
-VISIT_REFRESH_INTERVAL = int(
-    os.environ.get("PFS_VISIT_REFRESH_INTERVAL", "300")
-)  # seconds, 0 = disabled
+
+def _config_from_environment():
+    """Read the configuration from the environment, applying the defaults
+
+    Returns
+    -------
+    tuple
+        (datastore, base_collection, obsdate_utc, refresh_interval); the
+        refresh interval is in seconds, 0 = disabled
+    """
+    return (
+        os.environ.get("PFS_DATASTORE", "/work/datastore"),
+        os.environ.get("PFS_BASE_COLLECTION", "u/obsproc/s25a/20250520b"),
+        parse_obsdate_utc(os.environ.get("PFS_OBSDATE_UTC")),
+        int(os.environ.get("PFS_VISIT_REFRESH_INTERVAL", "300")),
+    )
+
+
+DATASTORE, BASE_COLLECTION, OBSDATE_UTC, VISIT_REFRESH_INTERVAL = (
+    _config_from_environment()
+)
 
 # Constants
 ARM_NAMES = {"b": "Blue", "r": "Red", "n": "NIR", "m": "Medium-Red"}
@@ -131,13 +147,14 @@ def reload_config():
     Notes
     -----
     Called on each session start to allow runtime configuration changes
-    without restarting the application.
+    without restarting the application. A key deleted from ``.env`` keeps its
+    old value until the server restarts, because ``load_dotenv`` never removes
+    a variable from the environment.
     """
     load_dotenv(override=True, verbose=True)
-    datastore = os.environ.get("PFS_DATASTORE", "/work/datastore")
-    base_collection = os.environ.get("PFS_BASE_COLLECTION", "u/obsproc/s25a/20250520b")
-    obsdate_utc = parse_obsdate_utc(os.environ.get("PFS_OBSDATE_UTC"))
-    refresh_interval = int(os.environ.get("PFS_VISIT_REFRESH_INTERVAL", "300"))
+    datastore, base_collection, obsdate_utc, refresh_interval = (
+        _config_from_environment()
+    )
     logger.info(
         f"Config reloaded - DATASTORE: {datastore}, BASE_COLLECTION: {base_collection}, "
         f"OBSDATE_UTC: {obsdate_utc}, VISIT_REFRESH_INTERVAL: {refresh_interval}s"
@@ -146,26 +163,6 @@ def reload_config():
 
 
 # --- Helpers ---
-def make_data_id(visit: int, spectrograph: int, arm: str):
-    """Create Butler dataId dictionary
-
-    Parameters
-    ----------
-    visit : int
-        Visit number
-    spectrograph : int
-        Spectrograph number (1-4)
-    arm : str
-        Arm name ('b', 'r', 'n', or 'm')
-
-    Returns
-    -------
-    dict
-        Butler dataId with keys: visit, spectrograph, arm
-    """
-    return dict(visit=visit, spectrograph=spectrograph, arm=arm)
-
-
 def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
     """Return a Butler for the collection of the specified visit
 
@@ -438,9 +435,7 @@ def create_pfsconfig_dataframe(pfs_config):
 # --- 2D image builder ---
 
 
-def _create_detectormap_overlay(
-    det_map, height, width, arm, spectrograph, enable_overlay=False
-):
+def _create_detectormap_overlay(det_map, height, width, arm, spectrograph):
     """Create fiber ID and wavelength maps from detectorMap
 
     This function generates 2D arrays mapping each pixel to its fiber ID and wavelength.
@@ -459,15 +454,13 @@ def _create_detectormap_overlay(
         Arm name ('b', 'r', 'n', or 'm')
     spectrograph : int
         Spectrograph number (1-4)
-    enable_overlay : bool, optional
-        Whether to enable detector map overlay. Default is False.
 
     Returns
     -------
-    fiber_id_map : numpy.ndarray or None
-        2D array of fiber IDs for each pixel, or None if disabled
-    wavelength_map : numpy.ndarray or None
-        2D array of wavelengths for each pixel, or None if disabled
+    fiber_id_map : numpy.ndarray
+        2D array of fiber IDs for each pixel
+    wavelength_map : numpy.ndarray
+        2D array of wavelengths for each pixel
 
     Raises
     ------
@@ -476,15 +469,9 @@ def _create_detectormap_overlay(
 
     Notes
     -----
-    When enable_overlay=False, returns (None, None) to reduce data transfer size.
-
     Performance optimization uses detectorMap's vectorized methods to fetch per-row
     center positions and wavelengths, while keeping the assignment streaming in Y.
     """
-    # Return early if overlay is disabled
-    if not enable_overlay:
-        return None, None
-
     logger.info(f"Creating detectorMap overlay for arm {arm}, SM{spectrograph}")
 
     # Get ALL fiber data at once (fully vectorized!)
@@ -629,7 +616,6 @@ def _build_single_2d_array(
     spectrograph: int,
     arm: str,
     enable_detmap_overlay: bool = False,
-    fiber_ids=None,
     pfsConfig_preloaded=None,
 ):
     """Build the 2D image of a single arm/spectrograph combination
@@ -651,8 +637,6 @@ def _build_single_2d_array(
         Arm name ('b', 'r', 'n', or 'm')
     enable_detmap_overlay : bool, optional
         Whether to enable detector map overlay (fiber ID and wavelength mapping). Default is False.
-    fiber_ids : list of int, optional
-        Fiber IDs for overlay (currently unused). Default is None.
     pfsConfig_preloaded : pfs.datamodel.PfsConfig, optional
         Pre-loaded pfsConfig object to avoid redundant Butler.get() calls.
         If provided, skips loading pfsConfig from Butler (saves ~0.177s per arm).
@@ -669,7 +653,7 @@ def _build_single_2d_array(
         # Create new Butler instance for each thread to avoid database connection sharing
         # Butler's database connection (SQLAlchemy/PostgreSQL) is not thread-safe
         b = get_butler(datastore, base_collection, visit)
-        data_id = make_data_id(visit, spectrograph, arm)
+        data_id = dict(visit=visit, spectrograph=spectrograph, arm=arm)
 
         # data retrieval
         # Use pre-loaded pfsConfig if available (optimization to avoid redundant loads)
@@ -710,15 +694,12 @@ def _build_single_2d_array(
             f"Arm {arm}, SM{spectrograph}: Array shape = {image_array.shape} -> height={height}, width={width}"
         )
 
-        # Create fiber ID and wavelength maps from detectorMap
-        fiber_id_map, wavelength_map = _create_detectormap_overlay(
-            det_map,
-            height,
-            width,
-            arm,
-            spectrograph,
-            enable_overlay=enable_detmap_overlay,
-        )
+        if enable_detmap_overlay:
+            fiber_id_map, wavelength_map = _create_detectormap_overlay(
+                det_map, height, width, arm, spectrograph
+            )
+        else:
+            fiber_id_map = wavelength_map = None
 
         return ArmImage(
             spectrograph, arm, image_array, display_stats, fiber_id_map, wavelength_map
@@ -739,7 +720,6 @@ def build_2d_arrays_multi_spectrograph(
     spectrographs: list[int],
     arms: list[str],
     enable_detmap_overlay: bool = False,
-    fiber_ids=None,
     n_jobs: int = 16,
     pfsConfig_preloaded=None,
 ):
@@ -767,7 +747,6 @@ def build_2d_arrays_multi_spectrograph(
             spectrograph,
             arm,
             enable_detmap_overlay,
-            fiber_ids,
             pfsConfig_preloaded,
         )
         for spectrograph in spectrographs
@@ -913,94 +892,61 @@ def create_arm_view(arm_image, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None)
 
 
 # --- Helper function for automatic y-axis range calculation ---
-def compute_percentile_ylim(
-    flux_arrays, mask_arrays, variance_arrays=None, mask_flags=None
-):
+def compute_percentile_ylim(flux_arrays, mask_arrays, variance_arrays, mask_flags):
     """Calculate y-axis range from multiple fiber spectra using percentiles
 
-    Aggregates flux values from all selected fibers, filters out bad pixels
-    and outliers, then computes robust y-axis limits using percentiles.
+    Collects the flux of the good pixels of all fibers and returns limits
+    from its percentiles, so that outliers and bad pixels do not set the range.
 
     Parameters
     ----------
     flux_arrays : list of ndarray
-        List of flux arrays, one per fiber
+        Flux array of each fiber
     mask_arrays : list of ndarray
-        List of mask arrays (bitmask integers), one per fiber
-    variance_arrays : list of ndarray, optional
-        List of variance arrays, one per fiber. If provided, pixels with
-        abnormally large variance will be excluded.
-    mask_flags : int, optional
-        Bitmask value to test for bad pixels. If None, assumes mask_arrays
-        contain boolean values.
+        Integer mask array of each fiber, same lengths as ``flux_arrays``
+    variance_arrays : list of ndarray
+        Variance array of each fiber, same lengths as ``flux_arrays``
+    mask_flags : int
+        Mask bits that mark a bad pixel
 
     Returns
     -------
-    ylim : tuple of float
+    tuple of float
         Y-axis limits as (ymin, ymax)
 
     Notes
     -----
-    - Uses 0.5th and 99.5th percentiles to exclude extreme outliers
-    - Adds margins: 10% below, 20% above (wider for emission lines)
-    - Filters pixels using mask and variance (if available)
-    - Falls back to min/max if insufficient good pixels remain
+    - A pixel is good if none of ``mask_flags`` is set and its variance is
+      below the 95th percentile of the unmasked variances of its fiber
+    - The limits are the 0.5th and 99.9th percentiles of the good flux, widened
+      by 10% of their span below and 50% above (room for emission lines)
+    - With fewer than 10 good pixels, the limits are the min and max of all flux
     """
-
-    all_good_flux = []
-
-    # Collect good pixels from all fibers
-    for i, flux in enumerate(flux_arrays):
-        mask = mask_arrays[i] if i < len(mask_arrays) else None
-        variance = (
-            variance_arrays[i] if variance_arrays and i < len(variance_arrays) else None
-        )
-
-        # Determine good pixels based on mask
-        if mask is not None:
-            if mask_flags is not None:
-                # Bitmask: test if any bad flags are set
-                bad = (mask & mask_flags) != 0
-                good = ~bad
-            else:
-                # Boolean mask: True = bad pixel
-                good = ~mask
-        else:
-            good = np.ones(len(flux), dtype=bool)
-
-        # Filter by variance if available
-        if variance is not None and np.any(good):
-            var_threshold = np.percentile(variance[good], 95)
-            good &= variance < var_threshold
-
-        # Collect good flux values
+    good_flux = []
+    for flux, mask, variance in zip(flux_arrays, mask_arrays, variance_arrays):
+        good = (mask & mask_flags) == 0
         if np.any(good):
-            all_good_flux.extend(flux[good])
+            good &= variance < np.percentile(variance[good], 95)
+            good_flux.append(flux[good])
+    good_flux = np.concatenate(good_flux) if good_flux else np.empty(0)
 
-    # Convert to array
-    all_good_flux = np.array(all_good_flux)
-
-    # Check if we have enough good data
-    if len(all_good_flux) < 10:
-        # Fallback: use min/max of all data (ignoring masks)
+    if len(good_flux) < 10:
         logger.warning(
             "Insufficient good pixels for percentile calculation, using min/max"
         )
         all_flux = np.concatenate(flux_arrays)
         return (float(np.min(all_flux)), float(np.max(all_flux)))
 
-    # Calculate percentiles
-    p_low = np.percentile(all_good_flux, 0.5)  # 0.5th percentile
-    p_high = np.percentile(all_good_flux, 99.9)  # 99.9th percentile
+    p_low = np.percentile(good_flux, 0.5)
+    p_high = np.percentile(good_flux, 99.9)
 
-    # Add margins
     span = p_high - p_low
     if span > 0:
-        y_min = p_low - 0.1 * span  # 10% margin below
-        y_max = p_high + 0.5 * span  # 50% margin above (wider for emission lines)
+        y_min = p_low - 0.1 * span
+        y_max = p_high + 0.5 * span
     else:
-        # All values are identical (edge case)
-        y_min = p_low - 100  # arbitrary margin
+        # All values are identical
+        y_min = p_low - 100
         y_max = p_high + 100
 
     return (float(y_min), float(y_max))
@@ -1093,8 +1039,8 @@ def build_1d_bokeh_figure_single_visit(
     datastore: str,
     base_collection: str,
     visit: int,
+    pfsConfig,
     fiber_ids,
-    ylim=None,
     bin_size: int = 1,
 ) -> Spectra1DPlot:
     """Build interactive Bokeh plot for 1D spectra of selected fibers
@@ -1110,21 +1056,21 @@ def build_1d_bokeh_figure_single_visit(
         Base collection name
     visit : int
         Visit number
+    pfsConfig : pfs.datamodel.PfsConfig
+        pfsConfig of the visit, for the object ID and OB code of each fiber
     fiber_ids : list of int
         Fiber IDs to display. A fiber without a spectrum in pfsMerged (for
         example an engineering fiber) is skipped and listed in
         ``skipped_fiber_ids`` of the result.
-    ylim : tuple of float, optional
-        Y-axis limits as (ymin, ymax). If None (default), automatically
-        calculates limits from the raw (unbinned) pixels using a
-        percentile-based method that handles emission lines and noise robustly.
     bin_size : int, optional
         Number of consecutive pixels averaged per plotted point (default 1)
 
     Returns
     -------
     Spectra1DPlot
-        Figure plus per-fiber data; call ``apply_binning`` to rebin it
+        Figure plus per-fiber data; call ``apply_binning`` to rebin it. The
+        y range comes from ``compute_percentile_ylim`` on the raw (unbinned)
+        pixels.
 
     Raises
     ------
@@ -1132,7 +1078,6 @@ def build_1d_bokeh_figure_single_visit(
         If pfsMerged has no spectrum for any of ``fiber_ids``
     """
     b = get_butler(datastore, base_collection, visit)
-    pfsConfig = b.get("pfsConfig", visit=visit)
     pfsMerged = b.get("pfsMerged", visit=visit)
 
     with_spectrum = {int(fid) for fid in pfsMerged.fiberId}
@@ -1148,8 +1093,6 @@ def build_1d_bokeh_figure_single_visit(
     # Following the original notebook approach: exclude NO_DATA, SAT, BAD, CR pixels
     mask_flags = pfsMerged.flags.get("NO_DATA", "SAT", "BAD", "CR")
 
-    # Create Bokeh figure
-    # 1920x1080画面でサイドバー(320px)を引いた残り ~1500pxに最適化
     p = bokeh_figure(
         width=1400,
         height=500,
@@ -1157,12 +1100,11 @@ def build_1d_bokeh_figure_single_visit(
         x_axis_label="Wavelength (nm)",
         y_axis_label="Flux (electrons/nm)",
         tools="pan,wheel_zoom,box_zoom,undo,redo,reset,save",
-        active_drag="box_zoom",  # デフォルトツールをbox zoomに設定
+        active_drag="box_zoom",
         sizing_mode="scale_width",
         toolbar_location="above",  # Display toolbar above the plot
     )
 
-    # Add hover tool
     hover = HoverTool(
         tooltips=[
             ("Fiber ID", "@fiber_id"),
@@ -1174,10 +1116,8 @@ def build_1d_bokeh_figure_single_visit(
     )
     p.add_tools(hover)
 
-    # 複数ファイバー重ね描き
     colors = Category10_10
 
-    # 各fiberのレンダラーをグループ化して管理
     legend_items = []
     traces = []
     line_renderers = []
@@ -1189,7 +1129,6 @@ def build_1d_bokeh_figure_single_visit(
         var = sel.variance[0]
         msk = sel.mask[0]
 
-        # pfsConfigから該当fiberの情報を取得
         pfs_sel = pfsConfig.select(fiberId=fid)
         obj_id = str(
             pfs_sel.objId[0]
@@ -1198,10 +1137,9 @@ def build_1d_bokeh_figure_single_visit(
 
         color = colors[i % len(colors)]
 
-        # 初期状態: 最初のfid以外はmute
+        # Only the first fiber starts visible
         is_muted = i != 0
 
-        # ColumnDataSourceを使用してメタデータを含める
         # Filled by Spectra1DPlot.apply_binning() below
         line_source = ColumnDataSource(
             data=dict(wavelength=[], flux=[], fiber_id=[], obj_id=[], ob_code=[])
@@ -1221,7 +1159,6 @@ def build_1d_bokeh_figure_single_visit(
             )
         )
 
-        # Plot line
         line = p.line(
             "wavelength",
             "flux",
@@ -1230,10 +1167,9 @@ def build_1d_bokeh_figure_single_visit(
             alpha=0.85,
             color=color,
             name=f"fid={fid}",
-            muted_alpha=0.1,  # ミュート時の透明度
+            muted_alpha=0.1,
             muted_color=color,
         )
-        # 初期状態でミュート設定
         line.muted = is_muted
         line_renderers.append(line)
 
@@ -1250,13 +1186,11 @@ def build_1d_bokeh_figure_single_visit(
         )
         band.muted = is_muted
 
-        # legend itemに追加
         legend_items.append(LegendItem(label=f"fid={fid}", renderers=[line, band]))
 
     # Hit-test only the fiber lines: the bands and zero line lack the tooltip fields.
     hover.renderers = line_renderers
 
-    # Add zero line
     p.line(
         [wav.min(), wav.max()],
         [0, 0],
@@ -1265,22 +1199,17 @@ def build_1d_bokeh_figure_single_visit(
         line_width=1,
     )
 
-    # Configure legend - 手動でlegendを作成
     legend = Legend(items=legend_items, location="top_left", click_policy="mute")
     legend.label_text_font_size = "12pt"
     p.add_layout(legend, "right")
 
-    # Calculate and set y-axis limits
-    if ylim is None:
-        ylim = compute_percentile_ylim(
-            [t.flux for t in traces],
-            [t.mask for t in traces],
-            [t.variance for t in traces],
-            mask_flags,
-        )
-        logger.info(f"Auto-calculated ylim: {ylim}")
-
-    # Apply y-axis limits
+    ylim = compute_percentile_ylim(
+        [t.flux for t in traces],
+        [t.mask for t in traces],
+        [t.variance for t in traces],
+        mask_flags,
+    )
+    logger.info(f"Auto-calculated ylim: {ylim}")
     p.y_range.start = ylim[0]
     p.y_range.end = ylim[1]
 
@@ -1300,7 +1229,6 @@ def build_1d_spectra_as_image(
     datastore: str,
     base_collection: str,
     visit: int,
-    fiber_ids=None,
     range_mode: str = DEFAULT_DISPLAY_RANGE,
     on_mapper=None,
 ):
@@ -1320,8 +1248,6 @@ def build_1d_spectra_as_image(
         Base collection name
     visit : int
         Visit number
-    fiber_ids : list of int, optional
-        Fiber IDs to display. If None, displays all fibers in pfsMerged.
     range_mode : str, optional
         Initial display range mode (see ``display_range.DISPLAY_RANGE_MODES``)
     on_mapper : callable, optional
@@ -1338,11 +1264,8 @@ def build_1d_spectra_as_image(
         Zoomed in to one row per fiber or closer, every fiber is shown.
     """
     b = get_butler(datastore, base_collection, visit)
-    pfsConfig = b.get("pfsConfig", visit=visit)
     pfsMerged = b.get("pfsMerged", visit=visit)
 
-    # Always use all fibers (ignore fiber_ids parameter for this visualization)
-    # This ensures complete overview of all spectra
     flux_array = pfsMerged.flux
     wavelength_array = pfsMerged.wavelength
     fiber_id_array = pfsMerged.fiberId
@@ -1366,20 +1289,8 @@ def build_1d_spectra_as_image(
     flux_float = flux_float[:, uniform_wavelength_columns(wavelength_array[ibar])]
     n_wavelength = flux_float.shape[1]
 
-    # Check if fiberId is continuous
     fid_min = fiber_id_array.min()
     fid_max = fiber_id_array.max()
-    n_expected = fid_max - fid_min + 1
-    is_continuous = n_fibers == n_expected
-    logger.info(
-        f"FiberId range: {fid_min} - {fid_max} (n={n_fibers}, expected={n_expected}, continuous={is_continuous})"
-    )
-
-    # Sample some fiberIds to check for gaps
-    if n_fibers >= 10:
-        logger.info(
-            f"Sample fiberIds: {fiber_id_array[:5].tolist()} ... {fiber_id_array[-5:].tolist()}"
-        )
 
     # Calculate pixel size for proper centering
     wavelength_step = (

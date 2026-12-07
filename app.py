@@ -376,10 +376,6 @@ def show_loading_spinner(message, tab_index=None):
         pane_1d.objects = [overlay]
 
 
-def hide_loading_spinner():
-    """No-op placeholder retained for backward compatibility."""
-
-
 # --- Callbacks ---
 def clear_color_mappers(group=None):
     """Forget registered color mappers of ``group`` (all groups if None)."""
@@ -497,7 +493,6 @@ def load_data_callback(event=None):
         # Create pfsConfig DataFrame and display in Tabulator
         df_pfsconfig = create_pfsconfig_dataframe(pfsConfig)
         logger.info(f"Created pfsConfig DataFrame with shape: {df_pfsconfig.shape}")
-        logger.info(f"DataFrame columns: {df_pfsconfig.columns.tolist()}")
 
         # Style function to highlight different fiber types
         def style_science_bad_fibers(row):
@@ -659,7 +654,7 @@ def load_data_callback(event=None):
     except Exception as e:
         elapsed_time = time.time() - start_time
         pn.state.notifications.error(f"Failed to load visit data: {e}", duration=5000)
-        logger.error(f"Load Visit failed after {elapsed_time:.2f} seconds: {e}")
+        logger.exception(f"Load Visit failed after {elapsed_time:.2f} seconds: {e}")
         status_text.object = "**Error loading data**"
         clear_loaded_visit()
     finally:
@@ -863,7 +858,8 @@ def plot_2d_callback(event=None):
 
     state = get_session_state()
 
-    if state["loaded_visit"] is None:
+    loaded_visit = state["loaded_visit"]
+    if loaded_visit is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
@@ -876,10 +872,9 @@ def plot_2d_callback(event=None):
 
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["loaded_visit"].visit
+    visit = loaded_visit.visit
     datastore, base_collection, _, _ = get_config()
     all_arms = ["b", "r", "n", "m"]
-    fibers = fibers_mc.value if fibers_mc.value else None
     enable_detmap_overlay = detmap_overlay_switch.value
     range_mode = range_2d_sel.value
 
@@ -900,9 +895,8 @@ def plot_2d_callback(event=None):
             spectrographs=spectros,
             arms=all_arms,
             enable_detmap_overlay=enable_detmap_overlay,
-            fiber_ids=fibers if enable_detmap_overlay else None,
             n_jobs=16,
-            pfsConfig_preloaded=state["loaded_visit"].pfsConfig,
+            pfsConfig_preloaded=loaded_visit.pfsConfig,
         )
 
         spectrograph_panels = {}
@@ -935,21 +929,18 @@ def plot_2d_callback(event=None):
             duration=2000,
         )
 
-        fiber_info = f"{len(fibers)} selected" if fibers else "none"
         log_md.object = f"""**2D plot created**
 - visit: {visit}
 - spectrographs: {', '.join([f'SM{s}' for s in spectros])}
-- fibers: {fiber_info}
 - detmap_overlay: {enable_detmap_overlay}, display range: {range_mode}
 """
     except Exception as e:
         error_pane = pn.pane.Markdown(f"**Error:** {e}")
         pane_2d.objects = [error_pane]
         pn.state.notifications.error(f"Failed to show 2D image: {e}", duration=5000)
-        logger.error(f"Failed to show 2D image: {e}")
+        logger.exception(f"Failed to show 2D image: {e}")
         status_text.object = "**Error creating 2D plot**"
     finally:
-        hide_loading_spinner()
         toggle_buttons(disabled=False, include_load=True)
         logger.info(f"Show 2D Images completed in {time.time() - start_time:.2f} seconds")
 
@@ -997,7 +988,8 @@ def plot_1d_callback(event=None):
 
     state = get_session_state()
 
-    if state["loaded_visit"] is None:
+    loaded_visit = state["loaded_visit"]
+    if loaded_visit is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
@@ -1009,7 +1001,7 @@ def plot_1d_callback(event=None):
     # Disable all buttons during processing
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["loaded_visit"].visit
+    visit = loaded_visit.visit
     fibers = fibers_mc.value
     bin_size = bin_1d_sel.value
     state["plot_1d"] = None
@@ -1029,6 +1021,7 @@ def plot_1d_callback(event=None):
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
+            pfsConfig=loaded_visit.pfsConfig,
             fiber_ids=fibers,
             bin_size=bin_size,
         )
@@ -1061,11 +1054,9 @@ def plot_1d_callback(event=None):
         error_pane = pn.pane.Markdown(f"**Error:** {e}")
         pane_1d.objects = [error_pane]
         pn.state.notifications.error(f"Failed to show 1D spectra: {e}", duration=5000)
-        logger.error(f"Failed to show 1D spectra: {e}")
+        logger.exception(f"Failed to show 1D spectra: {e}")
         status_text.object = "**Error creating 1D plot**"
     finally:
-        # Hide loading spinner and re-enable buttons after processing
-        hide_loading_spinner()
         toggle_buttons(disabled=False, include_load=True)
 
         # Log execution time
@@ -1108,22 +1099,22 @@ def plot_1d_image_callback(event=None):
 
     Notes
     -----
-    Displays all fibers if none selected.
+    Always displays all fibers; the fiber selection is not used.
     Automatically switches to 1D Image tab after successful creation.
     """
     start_time = time.time()
 
     state = get_session_state()
 
-    if state["loaded_visit"] is None:
+    loaded_visit = state["loaded_visit"]
+    if loaded_visit is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
     # Disable all buttons during processing
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["loaded_visit"].visit
-    fibers = fibers_mc.value if fibers_mc.value else None
+    visit = loaded_visit.visit
     range_mode = range_1d_image_sel.value
 
     try:
@@ -1142,7 +1133,6 @@ def plot_1d_image_callback(event=None):
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
-            fiber_ids=fibers,
             range_mode=range_mode,
             on_mapper=make_mapper_registrar("1d_image"),
         )
@@ -1158,10 +1148,9 @@ def plot_1d_image_callback(event=None):
         status_text.object = f"**1D spectra image created for visit {visit}**"
         pn.state.notifications.success("1D spectra image created", duration=2000)
 
-        fiber_info = f"{len(fibers)} selected" if fibers else "all fibers"
         log_md.object = f"""**1D spectra image created**
 - visit: {visit}
-- fibers: {fiber_info}
+- fibers: all fibers
 - display range: {range_mode}
 """
     except Exception as e:
@@ -1170,11 +1159,9 @@ def plot_1d_image_callback(event=None):
         pn.state.notifications.error(
             f"Failed to create 1D spectra image: {e}", duration=5000
         )
-        logger.error(f"Failed to create 1D spectra image: {e}")
+        logger.exception(f"Failed to create 1D spectra image: {e}")
         status_text.object = "**Error creating 1D spectra image**"
     finally:
-        # Hide loading spinner and re-enable buttons after processing
-        hide_loading_spinner()
         toggle_buttons(disabled=False, include_load=True)
 
         # Log execution time
