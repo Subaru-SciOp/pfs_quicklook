@@ -14,10 +14,8 @@ Installation Instructions:
 See README.md for detailed installation instructions.
 """
 
-import setuptools
-
-# This setup.py is designed to prevent pip installation by raising an error
-# when setuptools.setup() is called during the build process
+# This setup.py prevents pip installation: it raises an error as soon as the
+# build imports it
 
 ERROR_MESSAGE = """
 ================================================================================
