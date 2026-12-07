@@ -266,6 +266,39 @@ def test_the_selection_sync_survives_an_update_that_raises(app):
     assert selection(app) == (["star"], [2], [2])
 
 
+def test_a_chosen_fiber_does_not_pull_in_the_other_fibers_of_its_ob_code(app):
+    load(app, VISIT)
+
+    select_fibers(app, [3])
+
+    assert selection(app) == (["galaxy"], [3], [3])
+
+
+def test_a_selection_from_another_thread_syncs_during_an_app_update(app):
+    load(app, VISIT)
+
+    def choose_a_fiber():
+        with set_curdoc(app.doc):
+            select_fibers(app, [2])
+
+    with app.ns["syncing_selection"]():
+        thread = threading.Thread(target=choose_a_fiber)
+        thread.start()
+        thread.join()
+
+    assert selection(app) == (["star"], [2], [2])
+
+
+def test_the_table_of_a_replaced_visit_no_longer_changes_the_selection(app):
+    load(app, VISIT)
+    replaced_table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+    load(app, OTHER_VISIT)
+
+    replaced_table.selection = [0]
+
+    assert selection(app) == ([], [], [])
+
+
 def test_1d_spectra_plots_the_fibers_that_have_a_spectrum(app):
     load(app, VISIT)
     select_fibers(app, [1, 2])

@@ -75,7 +75,7 @@ def get_session_state():
     if not hasattr(ctx, "app_state"):
         ctx.app_state = {
             "loaded_visit": None,
-            "programmatic_update": False,
+            "selection_sync": threading.local(),
             "plot_1d": None,
             # {group: {image_key: (LinearColorMapper, DisplayStats)}}
             "color_mappers": {"2d": {}, "1d_image": {}},
@@ -92,11 +92,7 @@ def get_session_state():
 
 
 def should_skip_update(state):
-    """Check if widget update should be skipped
-
-    Returns True if either:
-    - Update is programmatic (to prevent circular updates)
-    - Visit data is not loaded yet
+    """Check if a selection watcher should ignore a change
 
     Parameters
     ----------
@@ -106,25 +102,30 @@ def should_skip_update(state):
     Returns
     -------
     bool
-        True if update should be skipped
+        True if the app itself is making the change on this thread
+        (``syncing_selection``), or if no visit is loaded
     """
-    return state["programmatic_update"] or state["loaded_visit"] is None
+    syncing = getattr(state["selection_sync"], "active", False)
+    return syncing or state["loaded_visit"] is None
 
 
 @contextmanager
 def syncing_selection():
     """Mark the widget changes in the block as made by the app
 
-    The selection watchers ignore changes while the flag is set, so a
-    change does not echo back from the widgets it updates.
+    The selection watchers ignore changes while the mark is set, so a
+    change does not echo back from the widgets it updates. A watcher runs
+    on the thread that sets the widget value, so the mark is per thread.
+    With ``--num-threads`` two callbacks of one session can overlap, and a
+    mark shared between them could stay set.
     """
-    state = get_session_state()
-    previous = state["programmatic_update"]
-    state["programmatic_update"] = True
+    sync = get_session_state()["selection_sync"]
+    previous = getattr(sync, "active", False)
+    sync.active = True
     try:
         yield
     finally:
-        state["programmatic_update"] = previous
+        sync.active = previous
 
 
 def get_config():
@@ -690,6 +691,9 @@ def on_table_selection_change(event):
         return
 
     loaded_visit = state["loaded_visit"]
+    if event.obj is not loaded_visit.table:
+        return
+
     fiber_ids = loaded_visit.table.value.iloc[event.new]["fiberId"].tolist()
     with syncing_selection():
         fibers_mc.value = fiber_ids
