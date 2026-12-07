@@ -72,7 +72,6 @@ def get_session_state():
             # {group: {image_key: (LinearColorMapper, DisplayStats)}}
             "color_mappers": {"2d": {}, "1d_image": {}},
             "visit_discovery": {"status": None, "result": None, "error": None},
-            "periodic_callbacks": {"discovery": None, "refresh": None},
             "config": {  # Session-specific configuration
                 "datastore": None,
                 "base_collection": None,
@@ -82,74 +81,6 @@ def get_session_state():
         }
 
     return ctx.app_state
-
-
-def _stop_periodic_callbacks(state):
-    """Stop any Panel periodic callbacks stored in session state."""
-
-    callbacks = state.get("periodic_callbacks", {})
-    for name, handle in callbacks.items():
-        if handle is None:
-            continue
-        try:
-            handle.stop()
-            logger.debug(f"Stopped periodic callback '{name}' for session")
-        except Exception as exc:  # pragma: no cover - defensive logging
-            logger.warning(f"Failed to stop periodic callback '{name}': {exc}")
-        finally:
-            callbacks[name] = None
-
-
-def _cleanup_session(session_context):
-    """Cleanup function for session destruction.
-
-    This is a module-level function with fully inlined logic to ensure
-    it works correctly even after module reloads in development mode
-    or across threads in production mode.
-
-    Implementation is completely self-contained with no external dependencies
-    (no function calls, no logger references) to avoid scope issues when:
-    - Panel reloads the module in --dev mode
-    - Multiple threads handle different sessions in --num-threads mode
-
-    Parameters
-    ----------
-    session_context : bokeh.server.session.ServerSessionContext
-        Bokeh session context being destroyed
-    """
-    try:
-        app_state = getattr(session_context, "app_state", None)
-        if not app_state:
-            return
-
-        # Inline implementation - completely self-contained
-        # No external dependencies (no logger, no function calls)
-        callbacks = app_state.get("periodic_callbacks", {})
-        for name, handle in callbacks.items():
-            if handle is None:
-                continue
-            try:
-                handle.stop()
-            except Exception:
-                # Silent failure - cannot use logger due to scope issues
-                pass
-            finally:
-                callbacks[name] = None
-    except Exception:
-        # Completely silent cleanup - avoid any external dependencies
-        pass
-
-
-def _ensure_session_cleanup_registered():
-    """Register a one-time cleanup hook per Bokeh session to stop callbacks."""
-
-    ctx = pn.state.curdoc.session_context
-    if getattr(ctx, "_pfs_callbacks_cleanup_registered", False):
-        return
-
-    # Use module-level function to avoid scope issues
-    pn.state.curdoc.on_session_destroyed(_cleanup_session)
-    ctx._pfs_callbacks_cleanup_registered = True
 
 
 def should_skip_update(state):
@@ -1707,26 +1638,16 @@ def on_session_created():
     )
     thread.start()
 
-    # Register per-session periodic callbacks so every browser session remains independent
-    _ensure_session_cleanup_registered()
-    _stop_periodic_callbacks(session_state)
-
-    callbacks = session_state.get("periodic_callbacks", {})
-    callbacks["discovery"] = pn.state.add_periodic_callback(
-        check_visit_discovery, period=500
-    )
+    pn.state.add_periodic_callback(check_visit_discovery, period=500)
     logger.info("Registered visit discovery callback for this session")
 
     if refresh_interval > 0:
-        refresh_interval_ms = refresh_interval * 1000
-        callbacks["refresh"] = pn.state.add_periodic_callback(
-            trigger_visit_refresh, period=refresh_interval_ms
+        pn.state.add_periodic_callback(
+            trigger_visit_refresh, period=refresh_interval * 1000
         )
         logger.info(
             f"Auto-refresh enabled for this session: visit list every {refresh_interval} seconds"
         )
-    else:
-        callbacks["refresh"] = None
 
 
 # Register the callback to run on each session start
