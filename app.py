@@ -3,6 +3,8 @@
 
 import threading
 import time
+from contextlib import contextmanager
+from dataclasses import dataclass
 
 import panel as pn
 from bokeh.models.widgets.tables import NumberFormatter
@@ -44,32 +46,36 @@ logger.info(f"PFS QuickLook version: {__version__}")
 
 
 # --- Session State Management ---
+@dataclass
+class LoadedVisit:
+    """The visit that a session has loaded, with the table that shows it"""
+
+    visit: int
+    pfsConfig: object
+    obcode_to_fibers: dict
+    fiber_to_obcode: dict
+    pfsmerged_exists: bool
+    table: pn.widgets.Tabulator
+
+
 def get_session_state():
     """Get session-specific state object
 
     Uses pn.state.curdoc.session_context.app_state (public attribute)
     to ensure each browser session has independent state.
 
-    This approach is recommended over using private attributes like
-    _session_state, as it uses the public API and is more stable
-    across Panel versions.
-
-    Returns:
-        dict: Session-specific state dictionary
+    Returns
+    -------
+    dict
+        Session-specific state dictionary. ``loaded_visit`` is a
+        ``LoadedVisit``, or None while no visit is loaded.
     """
     ctx = pn.state.curdoc.session_context
 
-    # Initialize app_state as a public attribute on session_context
     if not hasattr(ctx, "app_state"):
         ctx.app_state = {
-            "visit_data": {
-                "loaded": False,
-                "visit": None,
-                "pfsConfig": None,
-                "obcode_to_fibers": {},
-                "fiber_to_obcode": {},
-            },
-            "programmatic_update": False,
+            "loaded_visit": None,
+            "selection_sync": threading.local(),
             "plot_1d": None,
             # {group: {image_key: (LinearColorMapper, DisplayStats)}}
             "color_mappers": {"2d": {}, "1d_image": {}},
@@ -86,11 +92,7 @@ def get_session_state():
 
 
 def should_skip_update(state):
-    """Check if widget update should be skipped
-
-    Returns True if either:
-    - Update is programmatic (to prevent circular updates)
-    - Visit data is not loaded yet
+    """Check if a selection watcher should ignore a change
 
     Parameters
     ----------
@@ -100,9 +102,30 @@ def should_skip_update(state):
     Returns
     -------
     bool
-        True if update should be skipped
+        True if the app itself is making the change on this thread
+        (``syncing_selection``), or if no visit is loaded
     """
-    return state["programmatic_update"] or not state["visit_data"]["loaded"]
+    syncing = getattr(state["selection_sync"], "active", False)
+    return syncing or state["loaded_visit"] is None
+
+
+@contextmanager
+def syncing_selection():
+    """Mark the widget changes in the block as made by the app
+
+    The selection watchers ignore changes while the mark is set, so a
+    change does not echo back from the widgets it updates. A watcher runs
+    on the thread that sets the widget value, so the mark is per thread.
+    With ``--num-threads`` two callbacks of one session can overlap, and a
+    mark shared between them could stay set.
+    """
+    sync = get_session_state()["selection_sync"]
+    previous = getattr(sync, "active", False)
+    sync.active = True
+    try:
+        yield
+    finally:
+        sync.active = previous
 
 
 def get_config():
@@ -405,18 +428,13 @@ def clear_loaded_visit():
     Resets the visit state and empties the Target Info tab and the OB Code
     and Fiber ID selections. Plots and buttons are left to the caller.
     """
-    get_session_state()["visit_data"] = {
-        "loaded": False,
-        "visit": None,
-        "pfsConfig": None,
-        "obcode_to_fibers": {},
-        "fiber_to_obcode": {},
-    }
-    pane_pfsconfig.objects = []
-    obcode_mc.value = []
-    obcode_mc.options = []
-    fibers_mc.value = []
-    fibers_mc.options = ALL_FIBER_IDS
+    with syncing_selection():
+        get_session_state()["loaded_visit"] = None
+        pane_pfsconfig.objects = []
+        obcode_mc.value = []
+        obcode_mc.options = []
+        fibers_mc.value = []
+        fibers_mc.options = ALL_FIBER_IDS
 
 
 def load_data_callback(event=None):
@@ -475,16 +493,6 @@ def load_data_callback(event=None):
         pfsConfig, obcode_to_fibers, fiber_to_obcode = load_visit_data(
             datastore, base_collection, visit
         )
-
-        state = get_session_state()
-        state["visit_data"] = {
-            "loaded": True,
-            "visit": visit,
-            "pfsConfig": pfsConfig,
-            "obcode_to_fibers": obcode_to_fibers,
-            "fiber_to_obcode": fiber_to_obcode,
-            "pfsmerged_exists": pfsmerged_exists,
-        }
 
         # Create pfsConfig DataFrame and display in Tabulator
         df_pfsconfig = create_pfsconfig_dataframe(pfsConfig)
@@ -595,51 +603,7 @@ def load_data_callback(event=None):
         # Apply styling
         tabulator.style.apply(style_science_bad_fibers, axis=1)
 
-        # Add selection change callback for tabulator
-        def on_tabulator_selection_change(event):
-            """Update Fiber ID and OB Code widgets when tabulator selection changes
-
-            Parameters
-            ----------
-            event : panel.io.state.Event
-                Panel widget selection change event
-            """
-            state = get_session_state()
-            if state.get("programmatic_update", False):
-                return
-
-            # Get selected row indices
-            selected_indices = event.new
-            if not selected_indices:
-                # Clear fiber and OB code selection if no rows selected
-                state["programmatic_update"] = True
-                fibers_mc.value = []
-                obcode_mc.value = []
-                state["programmatic_update"] = False
-                logger.debug("Tabulator selection cleared, widgets cleared")
-                return
-
-            # Extract fiberIds from selected rows
-            selected_fiber_ids = df_pfsconfig.iloc[selected_indices]["fiberId"].tolist()
-
-            # Get OB codes for selected fiber IDs
-            fiber_to_obcode = state["visit_data"]["fiber_to_obcode"]
-            obcodes = set()
-            for fiber_id in selected_fiber_ids:
-                obcode = fiber_to_obcode.get(fiber_id)
-                if obcode:
-                    obcodes.add(obcode)
-
-            # Update both Fiber ID and OB Code widgets
-            state["programmatic_update"] = True
-            fibers_mc.value = selected_fiber_ids
-            obcode_mc.value = sorted(obcodes)
-            state["programmatic_update"] = False
-            logger.info(
-                f"Tabulator selection changed: {len(selected_fiber_ids)} fibers, {len(obcodes)} OB codes selected"
-            )
-
-        tabulator.param.watch(on_tabulator_selection_change, "selection")
+        tabulator.param.watch(on_table_selection_change, "selection")
 
         # Create header information from pfsConfig
         header_info = f"""
@@ -654,16 +618,20 @@ def load_data_callback(event=None):
 """
         header_pane = pn.pane.Markdown(header_info, sizing_mode="stretch_width")
 
-        pane_pfsconfig.objects = [header_pane, tabulator]
-        logger.info("Tabulator widget created and added to pane_pfsconfig")
-
-        # Update OB Code options
-        state["programmatic_update"] = True
-        obcode_mc.options = sorted(obcode_to_fibers.keys())
-        obcode_mc.value = []  # Clear selection
-        fibers_mc.value = []  # Clear selection
-        fibers_mc.options = sorted(fiber_to_obcode)
-        state["programmatic_update"] = False
+        with syncing_selection():
+            get_session_state()["loaded_visit"] = LoadedVisit(
+                visit=visit,
+                pfsConfig=pfsConfig,
+                obcode_to_fibers=obcode_to_fibers,
+                fiber_to_obcode=fiber_to_obcode,
+                pfsmerged_exists=pfsmerged_exists,
+                table=tabulator,
+            )
+            pane_pfsconfig.objects = [header_pane, tabulator]
+            obcode_mc.options = sorted(obcode_to_fibers.keys())
+            obcode_mc.value = []
+            fibers_mc.value = []
+            fibers_mc.options = sorted(fiber_to_obcode)
 
         num_fibers = len(pfsConfig.fiberId)
         num_obcodes = len(obcode_to_fibers)
@@ -697,166 +665,118 @@ def load_data_callback(event=None):
     finally:
         btn_load_data.disabled = False
         btn_reset.disabled = False
-        visit_data = get_session_state()["visit_data"]
-        plots_available = visit_data["loaded"] and visit_data.get(
-            "pfsmerged_exists", False
-        )
+        loaded_visit = get_session_state()["loaded_visit"]
+        plots_available = loaded_visit is not None and loaded_visit.pfsmerged_exists
         for button in (btn_plot_2d, btn_plot_1d, btn_plot_1d_image):
             button.disabled = not plots_available
 
 
-def on_obcode_change(event):
-    """Update Fiber ID selection and tabulator based on OB Code selection
+def obcodes_of_fibers(loaded_visit, fiber_ids):
+    """Sorted OB codes of the given fibers of a loaded visit"""
+    obcodes = {loaded_visit.fiber_to_obcode.get(fiber_id) for fiber_id in fiber_ids}
+    return sorted(obcode for obcode in obcodes if obcode)
 
-    Callback for OB Code widget value changes. Automatically selects
-    all fiber IDs associated with the selected OB codes and updates
-    tabulator selection to match.
+
+def check_table_rows(loaded_visit, fiber_ids):
+    """Check the rows of the Target Info table that belong to the given fibers"""
+    rows = loaded_visit.table.value
+    loaded_visit.table.selection = rows.index[rows["fiberId"].isin(fiber_ids)].tolist()
+
+
+def on_table_selection_change(event):
+    """Update Fiber ID and OB Code widgets when rows of the table are checked
 
     Parameters
     ----------
-    event : panel.io.state.Event
-        Panel widget value change event
-
-    Notes
-    -----
-    Implements bidirectional synchronization between OB Code, Fiber ID, and Tabulator.
-    Skips update if programmatic or data not loaded.
+    event : param.parameterized.Event
+        Change of the table's ``selection``, the positions of the checked rows
     """
     state = get_session_state()
     if should_skip_update(state):
         return
 
-    selected_obcodes = obcode_mc.value
+    loaded_visit = state["loaded_visit"]
+    if event.obj is not loaded_visit.table:
+        return
 
-    # Get fiber IDs for selected OB codes (empty list if no OB codes selected)
-    obcode_to_fibers = state["visit_data"]["obcode_to_fibers"]
-    fiber_ids = []
-    for obcode in selected_obcodes:
-        fiber_ids.extend(obcode_to_fibers.get(obcode, []))
+    fiber_ids = loaded_visit.table.value.iloc[event.new]["fiberId"].tolist()
+    with syncing_selection():
+        fibers_mc.value = fiber_ids
+        obcode_mc.value = obcodes_of_fibers(loaded_visit, fiber_ids)
+    logger.info(f"Table selection changed: {len(fiber_ids)} fibers selected")
 
-    # Remove duplicates and sort
-    unique_fiber_ids = sorted(set(fiber_ids))
 
-    # Update fiber selection
-    state["programmatic_update"] = True
-    fibers_mc.value = unique_fiber_ids
+def on_obcode_change(event):
+    """Update Fiber ID selection and the table based on OB Code selection
 
-    # Update tabulator selection to match fiber selection
-    # pane_pfsconfig.objects = [header_pane, tabulator]
-    # So objects[1] is the tabulator widget
-    if len(pane_pfsconfig.objects) == 2:
-        tabulator = pane_pfsconfig.objects[1]
-        if hasattr(tabulator, "value") and tabulator.value is not None:
-            # Find row indices that match selected fiber IDs
-            df = tabulator.value
-            if "fiberId" in df.columns:
-                selected_indices = df.index[
-                    df["fiberId"].isin(unique_fiber_ids)
-                ].tolist()
-                tabulator.selection = selected_indices
-                logger.debug(
-                    f"Updated tabulator selection: {len(selected_indices)} rows"
-                )
+    Selects all fiber IDs associated with the selected OB codes and checks
+    their rows in the table.
 
-    state["programmatic_update"] = False
+    Parameters
+    ----------
+    event : param.parameterized.Event
+        Change of the OB Code widget's value
+    """
+    state = get_session_state()
+    if should_skip_update(state):
+        return
 
+    loaded_visit = state["loaded_visit"]
+    fiber_ids = sorted(
+        {
+            fiber_id
+            for obcode in obcode_mc.value
+            for fiber_id in loaded_visit.obcode_to_fibers.get(obcode, [])
+        }
+    )
+    with syncing_selection():
+        fibers_mc.value = fiber_ids
+        check_table_rows(loaded_visit, fiber_ids)
     logger.info(
-        f"Selected {len(fiber_ids)} fibers from {len(selected_obcodes)} OB codes"
+        f"Selected {len(fiber_ids)} fibers from {len(obcode_mc.value)} OB codes"
     )
 
 
 def on_fiber_change(event):
-    """Update OB Code selection and tabulator based on Fiber ID selection
+    """Update OB Code selection and the table based on Fiber ID selection
 
-    Callback for Fiber ID widget value changes. Automatically selects
-    all OB codes associated with the selected fiber IDs and updates
-    tabulator selection to match.
+    Selects all OB codes associated with the selected fiber IDs and checks
+    the fibers' rows in the table.
 
     Parameters
     ----------
-    event : panel.io.state.Event
-        Panel widget value change event
-
-    Notes
-    -----
-    Implements bidirectional synchronization between Fiber ID, OB Code, and Tabulator.
-    Skips update if programmatic or data not loaded.
+    event : param.parameterized.Event
+        Change of the Fiber ID widget's value
     """
     state = get_session_state()
     if should_skip_update(state):
         return
 
-    selected_fibers = fibers_mc.value
-
-    # Get OB codes for selected fiber IDs (empty set if no fibers selected)
-    fiber_to_obcode = state["visit_data"]["fiber_to_obcode"]
-    obcodes = set()
-    for fiber_id in selected_fibers:
-        obcode = fiber_to_obcode.get(fiber_id)
-        if obcode:
-            obcodes.add(obcode)
-
-    # Update OB code selection
-    state["programmatic_update"] = True
-    obcode_mc.value = sorted(obcodes)
-
-    # Update tabulator selection to match fiber selection
-    # pane_pfsconfig.objects = [header_pane, tabulator]
-    # So objects[1] is the tabulator widget
-    if len(pane_pfsconfig.objects) == 2:
-        tabulator = pane_pfsconfig.objects[1]
-        if hasattr(tabulator, "value") and tabulator.value is not None:
-            # Find row indices that match selected fiber IDs
-            df = tabulator.value
-            if "fiberId" in df.columns:
-                selected_indices = df.index[
-                    df["fiberId"].isin(selected_fibers)
-                ].tolist()
-                tabulator.selection = selected_indices
-                logger.debug(
-                    f"Updated tabulator selection: {len(selected_indices)} rows"
-                )
-
-    state["programmatic_update"] = False
-
-    logger.info(f"Selected {len(obcodes)} OB codes from {len(selected_fibers)} fibers")
+    loaded_visit = state["loaded_visit"]
+    fiber_ids = fibers_mc.value
+    obcodes = obcodes_of_fibers(loaded_visit, fiber_ids)
+    with syncing_selection():
+        obcode_mc.value = obcodes
+        check_table_rows(loaded_visit, fiber_ids)
+    logger.info(f"Selected {len(obcodes)} OB codes from {len(fiber_ids)} fibers")
 
 
 def clear_selection_callback(event=None):
-    """Clear OB Code, Fiber ID, and Tabulator selections
-
-    Callback for Clear Selection button. Clears all three widget
-    selections simultaneously (OB Code, Fiber ID, and Tabulator).
+    """Clear OB Code, Fiber ID, and table selections
 
     Parameters
     ----------
     event : panel.io.state.Event, optional
         Panel button click event (unused)
-
-    Notes
-    -----
-    Uses programmatic_update flag to prevent circular reference issues
-    with bidirectional synchronization.
     """
-    state = get_session_state()
+    loaded_visit = get_session_state()["loaded_visit"]
+    with syncing_selection():
+        obcode_mc.value = []
+        fibers_mc.value = []
+        if loaded_visit is not None:
+            loaded_visit.table.selection = []
 
-    # Clear all selections
-    state["programmatic_update"] = True
-    obcode_mc.value = []
-    fibers_mc.value = []
-
-    # Clear tabulator selection
-    # pane_pfsconfig.objects = [header_pane, tabulator]
-    # So objects[1] is the tabulator widget
-    if len(pane_pfsconfig.objects) == 2:
-        tabulator = pane_pfsconfig.objects[1]
-        if hasattr(tabulator, "selection"):
-            tabulator.selection = []
-            logger.debug("Cleared tabulator selection")
-
-    state["programmatic_update"] = False
-
-    logger.info("Cleared OB Code, Fiber ID, and Tabulator selections")
+    logger.info("Cleared OB Code, Fiber ID, and table selections")
     pn.state.notifications.info("Selection cleared", duration=2000)
 
 
@@ -943,7 +863,7 @@ def plot_2d_callback(event=None):
 
     state = get_session_state()
 
-    if not state["visit_data"]["loaded"]:
+    if state["loaded_visit"] is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
@@ -956,7 +876,7 @@ def plot_2d_callback(event=None):
 
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["visit_data"]["visit"]
+    visit = state["loaded_visit"].visit
     datastore, base_collection, _, _ = get_config()
     all_arms = ["b", "r", "n", "m"]
     fibers = fibers_mc.value if fibers_mc.value else None
@@ -982,7 +902,7 @@ def plot_2d_callback(event=None):
             enable_detmap_overlay=enable_detmap_overlay,
             fiber_ids=fibers if enable_detmap_overlay else None,
             n_jobs=16,
-            pfsConfig_preloaded=state["visit_data"]["pfsConfig"],
+            pfsConfig_preloaded=state["loaded_visit"].pfsConfig,
         )
 
         spectrograph_panels = {}
@@ -1077,7 +997,7 @@ def plot_1d_callback(event=None):
 
     state = get_session_state()
 
-    if not state["visit_data"]["loaded"]:
+    if state["loaded_visit"] is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
@@ -1089,7 +1009,7 @@ def plot_1d_callback(event=None):
     # Disable all buttons during processing
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["visit_data"]["visit"]
+    visit = state["loaded_visit"].visit
     fibers = fibers_mc.value
     bin_size = bin_1d_sel.value
     state["plot_1d"] = None
@@ -1195,14 +1115,14 @@ def plot_1d_image_callback(event=None):
 
     state = get_session_state()
 
-    if not state["visit_data"]["loaded"]:
+    if state["loaded_visit"] is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
     # Disable all buttons during processing
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["visit_data"]["visit"]
+    visit = state["loaded_visit"].visit
     fibers = fibers_mc.value if fibers_mc.value else None
     range_mode = range_1d_image_sel.value
 
