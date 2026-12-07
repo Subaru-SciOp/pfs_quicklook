@@ -149,7 +149,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 - Verify with data reduction team that data exists
 - Check datastore directory for expected collections
 - Try different observation date
-- The application dates a visit by its newest run directory (`YYYYMMDDThhmmssZ`). A visit that was reprocessed on a later UTC date is listed under that later date, and it leaves the list at the next refresh
+- The application lists a visit under the UTC date on which its exposure started, as the Butler registry records it. A visit that was reprocessed on a later date stays under the date it was observed
 
 **4. Datastore access issues**:
 - Verify `PFS_DATASTORE` path in `.env` is correct
@@ -163,6 +163,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 - While discovery runs, the dropdown shows "Loading visits..."
 - When it ends, a toast says "Found N visits", or "No visits found for the specified date" when the list is empty
 - If the dropdown shows "Error loading visits", the error toast "Failed to discover visits: ..." gives the reason. Reload the page to try again
+- Visit discovery reads the Butler registry database. If the database cannot be reached, the toast shows the database error
 - If a later refresh fails, the dropdown keeps the visits it had and an error toast appears
 
 ---

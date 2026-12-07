@@ -20,7 +20,7 @@ Before loading data, verify the configuration display in the sidebar shows the c
 
 - **Datastore**: Path to the Butler datastore (e.g., `/work/datastore`)
 - **Base Collection**: Collection name for the observation night (e.g., `u/obsproc/s25a/20250520b`)
-- **Observation Date**: UTC date for filtering visits (e.g., `2025-05-26`). If the server is configured with `TODAY`, the sidebar shows today's UTC date
+- **Observation Date**: The list shows the visits whose exposures started on this UTC date (e.g., `2025-05-26`). If the server is configured with `TODAY`, the sidebar shows today's UTC date
 
 This configuration is loaded from the server's `.env` file and automatically updates when you reload your browser session. If the settings look incorrect, contact your administrator.
 
@@ -43,7 +43,7 @@ Choose a visit from the dropdown menu:
 - The visit list is automatically discovered when you first load the page. The dropdown shows "Loading visits..." until it is done
 - Visit list automatically refreshes based on the configured interval (default: 5 minutes)
 - Only visits matching the configured observation date are shown
-- The application dates a visit by its newest processing run. A visit that is reprocessed on a later UTC date leaves the list at the next refresh
+- A visit is listed under the UTC date on which its exposure started. A visit that is reprocessed on a later date stays under the date it was observed
 
 ### 2. Load Visit Data
 
