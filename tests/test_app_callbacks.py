@@ -1174,6 +1174,10 @@ def test_the_marks_sit_at_the_right_edge_in_the_mark_color(app):
     assert axis in figure.right
     assert axis.major_tick_line_color == qc.MARK_COLOR
     assert axis.major_label_text_color == qc.MARK_COLOR
+    # The ticks point away from the image, and no axis line runs along it
+    assert axis.major_tick_out > 0
+    assert axis.major_tick_in == 0
+    assert axis.axis_line_color is None
 
 
 def test_a_fiber_that_the_1d_image_does_not_hold_gets_no_mark(app):
@@ -1311,6 +1315,17 @@ def test_showing_the_1d_image_again_leaves_one_registered_image(app):
     assert list(registry) == ["1d_image"]
     assert registry["1d_image"] is not first["1d_image"]
     assert ticks_1d_image(new_figure) == {0: "2"}
+
+
+def test_a_1d_image_that_a_failed_rebuild_replaced_stops_following_the_selection(app):
+    old_figure = show_marked_1d_image(app, fibers=[2])
+    app.registry.unreadable[VISIT] = RuntimeError("disk on fire")
+
+    app.ns["plot_1d_image_callback"]()
+    select_fibers(app, [3])
+    run_next_ticks(app)
+
+    assert ticks_1d_image(old_figure) == {0: "2"}
 
 
 def test_loading_a_visit_clears_the_1d_image_marks_registry(app):

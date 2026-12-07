@@ -130,5 +130,14 @@ def test_marks_above_the_limit_have_empty_labels():
     assert set(marks.values()) == {""}
 
 
+def test_the_label_limit_counts_the_marked_rows_not_the_selected_fibers():
+    # One fiber more than the limit is selected, and the image does not hold it
+    fibers = [*range(MAX_LABELLED_FIBERS), 1000]
+
+    marks = row_marks(np.arange(100), fibers)
+
+    assert marks[5] == "5"
+
+
 def test_the_label_limit_is_twenty_marks():
     assert MAX_LABELLED_FIBERS == 20

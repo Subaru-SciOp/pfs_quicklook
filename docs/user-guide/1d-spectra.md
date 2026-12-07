@@ -56,7 +56,7 @@ The screenshot shows all 1D spectra of the visit (`pfsMerged`) as one image, one
 3. Application automatically switches to the **1D Image** tab
 4. Gallery view appears showing all fibers
 
-**Note**: No fiber selection is required. The gallery view always shows all fibers from the `pfsMerged` file, and it ignores the fibers selected in the sidebar. The button is disabled while `pfsMerged` does not exist for the loaded visit. If the image cannot be built, an error toast "Failed to create 1D spectra image: ..." appears.
+**Note**: No fiber selection is required. The gallery view always shows all fibers from the `pfsMerged` file, whatever the selection in the sidebar. The selected fibers are marked at the right edge (see [Fiber Marks](#fiber-marks)). The button is disabled while `pfsMerged` does not exist for the loaded visit. If the image cannot be built, an error toast "Failed to create 1D spectra image: ..." appears.
 
 ### Understanding the Gallery Layout
 

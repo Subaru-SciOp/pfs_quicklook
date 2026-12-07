@@ -1233,7 +1233,8 @@ def plot_1d_image_callback(event=None):
 
     Notes
     -----
-    Always displays all fibers; the fiber selection is not used.
+    Always displays all fibers. The selected fibers are marked at the right
+    edge of the image.
     Automatically switches to 1D Image tab after successful creation.
     """
     start_time = time.time()
