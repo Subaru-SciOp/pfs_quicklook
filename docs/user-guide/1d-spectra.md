@@ -9,7 +9,7 @@ This guide explains how to visualize and interact with 1D spectra in PFS QuickLo
 - Assess spectral quality across all fibers (gallery view)
 - Examine individual fiber spectra in detail (individual view)
 - Compare spectra from different fibers
-- Identify spectral features and measure properties
+- Identify spectral features and read their wavelength and flux with the hover tool
 - Filter by observation code (OB Code) or fiber ID
 
 ## Prerequisites
@@ -51,19 +51,19 @@ The screenshot shows the collection of 1D spectra (`pfsMerged`) in gallery forma
 
 ### Creating the Gallery View
 
-1. Click the **"Show 1D Spectra Image"** button in the Plot Controls section
+1. Click the **"Show 1D Spectra Image"** button in the sidebar
 2. Wait for processing (~5-10 seconds)
 3. Application automatically switches to the **1D Image** tab
 4. Gallery view appears showing all fibers
 
-**Note**: No fiber selection is required. The gallery view always shows all fibers from the `pfsMerged` file.
+**Note**: No fiber selection is required. The gallery view always shows all fibers from the `pfsMerged` file, and it ignores the fibers selected in the sidebar. The button is disabled while `pfsMerged` does not exist for the loaded visit. If the image cannot be built, an error toast "Failed to create 1D spectra image: ..." appears.
 
 ### Understanding the Gallery Layout
 
 The gallery view displays a 2D image where:
 
-- **Vertical axis**: Fiber ID (each row is one fiber)
-- **Horizontal axis**: Wavelength (Angstroms)
+- **Vertical axis**: Fiber Index, the 0-based row number of the fiber in `pfsMerged` (each row is one fiber). The Fiber ID of a row is in the hover tooltip, and the plot title gives the number of fibers and the range of their Fiber IDs
+- **Horizontal axis**: Wavelength (nm)
 - **Color**: Flux intensity
   - Brighter colors = higher flux
   - Darker colors = lower flux
@@ -86,22 +86,24 @@ To see every fiber, zoom in vertically until there is one screen row per fiber. 
 
 The gallery view provides interactive controls through the Bokeh toolbar:
 
+The toolbar has these tools: pan, box zoom, wheel zoom, undo, redo, reset, save, and hover. Box zoom is the active drag tool.
+
 **Pan**:
 
-- Click and drag to move around the image
+- Click the pan button in the toolbar, then drag the image
 - Useful for focusing on specific wavelength regions
 
 **Zoom**:
 
-- Scroll mouse wheel to zoom in/out
-- Click and drag box to zoom into specific region
+- Click and drag box to zoom into specific region (default drag tool)
+- Scroll mouse wheel to zoom in/out. If the page scrolls instead, click the image first, or click the wheel zoom button in the toolbar
 - Zoom vertically to focus on subset of fibers
 - Zoom horizontally to focus on wavelength range
 
 **Hover**:
 
 - Move mouse over image to see tooltip
-- Displays: Fiber ID, wavelength, and flux value
+- Displays: wavelength, Fiber Index, Fiber ID, and flux value
 - Helps identify specific features
 
 **Reset**:
@@ -138,7 +140,7 @@ The gallery view provides interactive controls through the Bokeh toolbar:
 
 - Precise flux measurements
 - Detailed line profile analysis
-- Comparing specific fibers directly → Use Individual View for these tasks
+- Comparing specific fibers directly. Use Individual View for these tasks
 
 ---
 
@@ -180,18 +182,18 @@ Common examples:
 
 **To select by OB Code**:
 
-1. Click the **OB Code** dropdown in Fiber Selection section
+1. Click the **OB Code** dropdown in the sidebar
 2. Select one or more OB codes from the list
 3. **Fiber IDs and table checkboxes automatically update**
 
 #### Method 3: Select by Fiber ID
 
-**Fiber ID** ranges from 1 to 2604.
+**Fiber ID** ranges from 1 to 2604. After Load Visit, the dropdown offers only the fiber IDs of the loaded visit.
 
 **To select by Fiber ID**:
 
-1. Click the **Fiber ID** dropdown in Fiber Selection section
-2. Select one or more fiber IDs from the list (can search by typing)
+1. Click the **Fiber ID** dropdown in the sidebar
+2. Select one or more fiber IDs from the list. The list shows 20 fiber IDs at a time, so type a number to search for the others
 3. **OB Codes and table checkboxes automatically update**
 
 #### Three-way Bidirectional Synchronization
@@ -220,7 +222,9 @@ All three selection methods are **automatically linked**:
 4. Application automatically switches to the **1D Spectra** tab
 5. Interactive plot appears with selected fibers
 
-**Note**: You must select at least one fiber before plotting.
+**Note**: You must select at least one fiber before plotting. Without a selection, the toast "Select at least one fiber ID." appears and nothing is plotted.
+
+A selected fiber that has no spectrum in `pfsMerged`, such as an engineering fiber, is not plotted. A warning toast names it ("No spectrum in pfsMerged, not plotted: ..."), and the **Log** tab lists it under "fibers without a spectrum (not plotted)". If none of the selected fibers has a spectrum, an error toast appears and no plot is drawn.
 
 ### Understanding the Plot
 
@@ -228,8 +232,8 @@ The 1D Spectra plot shows:
 
 **Axes**:
 
-- **X-axis**: Wavelength (Angstroms)
-- **Y-axis**: Flux (electrons)
+- **X-axis**: Wavelength (nm)
+- **Y-axis**: Flux (electrons/nm)
 
 **Data**:
 
@@ -241,22 +245,19 @@ The 1D Spectra plot shows:
 **Legend**:
 
 - Right side of plot
-- Shows each fiber with:
-  - Fiber ID
-  - Object ID
-  - OB Code
-  - Color indicator
+- Shows each fiber as `fid=<Fiber ID>` with its color
+- The hover tooltip gives the Object ID and OB Code
 
 ### Interactive Controls
 
 **Pan**:
 
-- Click and drag on plot area to move around
+- Click the pan button in the toolbar, then drag the plot
 - Useful for examining different wavelength regions
 
 **Zoom**:
 
-- **Wheel zoom**: Scroll to zoom in/out
+- **Wheel zoom**: Scroll to zoom in/out. If the page scrolls instead, click the plot first, or click the wheel zoom button in the toolbar
 - **Box zoom**: Click and drag to zoom into region (default tool)
 - Zoom in both x (wavelength) and y (flux) directions
 
@@ -393,7 +394,7 @@ Individual 1D spectra are retrieved from:
 
 - **pfsMerged** data product: Merged spectra from all arms
 - Combines blue, red (or medium-resolution red), and NIR arm data
-- Provides continuous wavelength coverage
+- Covers the wavelength range of all arms. Gaps between arms are flagged `NO_DATA` and are not drawn
 - Includes variance information for error bands
 
 ### Flux and Variance
@@ -402,16 +403,16 @@ The plot displays:
 
 - **Main line**: Flux measurements
 - **Shaded band**: ±1σ uncertainty (from variance)
-- **Units**: Electrons (not flux-calibrated)
+- **Units**: Electrons per nm (not flux-calibrated)
 
 ### Y-axis Range
 
 The y-axis range is automatically calculated using:
 
-- 0.5th to 99.5th percentile of flux values
-- Provides good dynamic range for most spectra
-- Excludes extreme outliers
-- Prevents single bad pixel from dominating scale
+- The flux of all plotted fibers, without pixels flagged `NO_DATA`, `SAT`, `BAD`, or `CR` and without pixels in the top 5% of variance of each fiber
+- The 0.5th and the 99.9th percentile of that flux
+- A margin below the 0.5th percentile of 10% of the range, and a margin above the 99.9th percentile of 50% of the range, to leave room for emission lines
+- If fewer than 10 pixels remain, the minimum and maximum of all flux values
 
 **Note**: If specific y-axis limits are needed, this feature is not currently available in the UI.
 
@@ -455,7 +456,9 @@ The y-axis range is automatically calculated using:
 
 1. Ensure visit data is loaded first (click "Load Visit")
 2. Check status display shows "Loaded visit XXXXX"
-3. Select at least one fiber (OB Code or Fiber ID)
+3. If the visit is loaded but the button stays disabled, `pfsMerged` does not exist yet for the visit. Load Visit then showed the toast "Visit XXXXX found, but data reduction may still be in progress." Click **Load Visit** again later
+
+The fiber selection does not disable the button. Without a selected fiber, a click shows the toast "Select at least one fiber ID."
 
 ### No Spectra Visible
 
