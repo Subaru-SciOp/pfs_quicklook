@@ -420,31 +420,15 @@ The y-axis range is automatically calculated using:
 
 ### Multi-Visit Comparison
 
-**Currently**: Only single visit can be loaded at a time
-
-**Future possibilities**: Future release will support:
-
-- Multi-visit stacking for improved S/N
-- Masked pixel visualization
+Only a single visit can be loaded at a time. Multi-visit stacking is not implemented and is not planned until a user asks for it. To raise the signal-to-noise of a faint target within one visit, use the **Binning (pixels)** control (see [Binning](#binning)).
 
 ### Export Options
 
-**Currently**: Only PNG export via save button
-
-**Future possibilities**: Future releases will add:
-
-- HTML export (preserves interactivity)
-- CSV/FITS export of data
-- Batch export of multiple fibers
+The save button exports the current view as a PNG. There is no HTML, CSV or FITS export and no batch export. None of these is planned.
 
 ### Spectral Line Tools
 
-**Currently**: No built-in line identification or measurement
-
-**Future possibilities**: Future releases may add:
-
-- Line identification overlay
-- Redshift/velocity measurement
+There is no line identification and no line measurement. Neither is planned.
 
 ## Troubleshooting
 

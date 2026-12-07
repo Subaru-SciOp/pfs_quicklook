@@ -36,7 +36,7 @@ If you're installing, configuring, or maintaining PFS QuickLook:
 ### For Developers
 
 - **[CLAUDE.md](../CLAUDE.md)** - Notes for developers: constraints, conventions, and how to run the tests
-- **[Roadmap](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133)** - Open items and ideas, tracked in GitHub issue #133
+- **[Issues](https://github.com/Subaru-SciOp/pfs_quicklook/issues)** - Bugs and planned work
 
 ## Quick Links
 

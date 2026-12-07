@@ -85,7 +85,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 
 ## Not implemented
 
-Export, multi-visit stacking and the other open ideas are listed in #133.
+Multi-visit stacking is not implemented, and it is not planned until a user asks for it. #133 records that decision and the other ideas that were dropped. Marking the selected fibers on the 2D image is #144.
 
 Measured cost of one full-view resample in `screen_resolution` on the 40-core server, as a baseline for changes there: about 20 ms for a 4k 2D image, 35 ms with the overlay, 80 ms for the 1D Image.
 

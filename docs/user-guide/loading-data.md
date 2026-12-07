@@ -155,7 +155,7 @@ If you load a new visit:
 - All plots are removed
 - Fiber selections are reset
 
-**Future**: Multi-visit stacking is planned for a future release.
+Multi-visit stacking is not implemented and is not planned until a user asks for it.
 
 ### Visit Selection
 
