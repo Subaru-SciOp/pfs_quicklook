@@ -858,8 +858,10 @@ def plot_2d_callback(event=None):
     Notes
     -----
     Uses parallel processing for multiple spectrographs/arms.
-    Automatically switches to 2D tab after successful plot creation.
-    Shows informational notes for missing arms and errors.
+    Shows informational notes for missing arms and errors. A spectrograph
+    whose arms all failed gets a tab with only the notes, and the toast and
+    the status name it as failed. Switches to the 2D tab when at least one
+    spectrograph has a tab.
     """
     start_time = time.time()
 

@@ -476,7 +476,7 @@ def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
 
 
 MISSING = "missing"
-NOT_RNM = "Red, NIR, Medium-Red arm(s) not available for this visit"
+NO_RED_NIR_MEDIUM_RED = "_Note: Red, NIR, Medium-Red arm(s) not available for this visit_"
 
 
 def arm_result(spectrograph, arm, problem=None):
@@ -605,8 +605,8 @@ def test_2d_images_show_the_errors_of_a_spectrograph_without_any_image(
     )
 
     assert shown_2d(app) == {
-        "SM1": (["Blue (b1)"], [f"_Note: {NOT_RNM}_"]),
-        "SM3": ([], [f"_Note: {NOT_RNM}_\n\n_Error loading Blue: disk on fire_"]),
+        "SM1": (["Blue (b1)"], [NO_RED_NIR_MEDIUM_RED]),
+        "SM3": ([], [f"{NO_RED_NIR_MEDIUM_RED}\n\n_Error loading Blue: disk on fire_"]),
     }
     assert app.toasts == [
         (
@@ -632,7 +632,7 @@ def test_2d_images_show_the_errors_when_every_spectrograph_failed(app, monkeypat
     )
 
     assert shown_2d(app) == {
-        "SM1": ([], [f"_Note: {NOT_RNM}_\n\n_Error loading Blue: disk on fire_"]),
+        "SM1": ([], [f"{NO_RED_NIR_MEDIUM_RED}\n\n_Error loading Blue: disk on fire_"]),
         "SM3": (
             [],
             [
