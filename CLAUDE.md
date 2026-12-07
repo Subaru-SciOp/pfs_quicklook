@@ -79,6 +79,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 - Code, comments, documentation, commit messages, issues and pull requests are in English.
 - Give every function a NumPy-style docstring. A comment states a constraint or a reason. It does not repeat the code.
 - Commit subjects look like `fix: <what changed> (#<issue>)`, with `feat`, `fix`, `refactor`, `test`, `docs` or `chore`, and an optional scope such as `fix(visits):`.
+- `ruff check` must pass (rules in `pyproject.toml`; it skips `legacy/`). The LSST stack provides `ruff`, so run it after `source /work/stack/loadLSST.bash`.
 - A change to a callback comes with a test in `tests/test_app_callbacks.py`. For a refactoring, write the test against the old code first.
 - The version comes from Git tags (`git describe --tags --match "v*" --always --dirty`). A release is a new tag `vMAJOR.MINOR.PATCH`. `pyproject.toml` holds only a `0.0.0` placeholder. Without Git, `APP_VERSION` is used.
 
