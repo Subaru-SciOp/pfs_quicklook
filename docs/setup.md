@@ -297,9 +297,9 @@ bash scripts/install_userlib.bash
 
 If you expect many concurrent users:
 
-1. **Increase thread count** in production mode (edit [launch_app.bash](../launch_app.bash)):
+1. **Increase thread count** in production mode. Edit the `MODE_ARGS` line of the production branch in [launch_app.bash](../launch_app.bash):
    ```bash
-   --num-threads 16  # Increase from default 8
+   MODE_ARGS=(--num-threads 16)  # default is 8
    ```
 
 2. **Adjust auto-refresh interval** in `.env`:
