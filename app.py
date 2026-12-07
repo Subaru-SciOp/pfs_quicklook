@@ -858,7 +858,8 @@ def plot_2d_callback(event=None):
 
     state = get_session_state()
 
-    if state["loaded_visit"] is None:
+    loaded_visit = state["loaded_visit"]
+    if loaded_visit is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
@@ -871,7 +872,7 @@ def plot_2d_callback(event=None):
 
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["loaded_visit"].visit
+    visit = loaded_visit.visit
     datastore, base_collection, _, _ = get_config()
     all_arms = ["b", "r", "n", "m"]
     enable_detmap_overlay = detmap_overlay_switch.value
@@ -895,7 +896,7 @@ def plot_2d_callback(event=None):
             arms=all_arms,
             enable_detmap_overlay=enable_detmap_overlay,
             n_jobs=16,
-            pfsConfig_preloaded=state["loaded_visit"].pfsConfig,
+            pfsConfig_preloaded=loaded_visit.pfsConfig,
         )
 
         spectrograph_panels = {}
@@ -987,7 +988,8 @@ def plot_1d_callback(event=None):
 
     state = get_session_state()
 
-    if state["loaded_visit"] is None:
+    loaded_visit = state["loaded_visit"]
+    if loaded_visit is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
@@ -999,7 +1001,7 @@ def plot_1d_callback(event=None):
     # Disable all buttons during processing
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["loaded_visit"].visit
+    visit = loaded_visit.visit
     fibers = fibers_mc.value
     bin_size = bin_1d_sel.value
     state["plot_1d"] = None
@@ -1019,7 +1021,7 @@ def plot_1d_callback(event=None):
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
-            pfsConfig=state["loaded_visit"].pfsConfig,
+            pfsConfig=loaded_visit.pfsConfig,
             fiber_ids=fibers,
             bin_size=bin_size,
         )
@@ -1104,14 +1106,15 @@ def plot_1d_image_callback(event=None):
 
     state = get_session_state()
 
-    if state["loaded_visit"] is None:
+    loaded_visit = state["loaded_visit"]
+    if loaded_visit is None:
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
     # Disable all buttons during processing
     toggle_buttons(disabled=True, include_load=True)
 
-    visit = state["loaded_visit"].visit
+    visit = loaded_visit.visit
     range_mode = range_1d_image_sel.value
 
     try:

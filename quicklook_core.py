@@ -26,7 +26,8 @@ from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_
 
 # Configure logger with INFO level
 logger.remove()  # Remove default handler
-logger.add(sys.stdout, level="INFO")
+# diagnose=False keeps the values of local variables out of tracebacks
+logger.add(sys.stdout, level="INFO", diagnose=False)
 
 # Enable Bokeh backend for HoloViews
 hv.extension("bokeh")

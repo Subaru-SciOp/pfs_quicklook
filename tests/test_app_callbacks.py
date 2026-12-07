@@ -454,25 +454,25 @@ def test_a_refresh_does_not_start_while_a_discovery_runs(app, tmp_path, monkeypa
     assert app.toasts == [("info", "Updating visit list...")]
 
 
-def test_a_discovery_that_outlives_its_session_raises_nothing(app):
-    # Nothing runs next-tick callbacks on a document without a session, so
-    # this cannot tell whether the result was handed over. It only proves
-    # that scheduling on the destroyed document raises nothing.
+def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
     def session(event):
         pass
 
     ended = Document()
     ended.on_change(session)
     ended.destroy(session)
+    delivered = []
 
     app.ns["discover_visits_in_thread"](
         ended,
         lambda *config: [VISIT],
-        lambda visits, error: None,
+        lambda visits, error: delivered.append((visits, error)),
         "datastore",
         BASE,
         DATE,
     )
+
+    assert delivered == []
 
 
 MISSING = "missing"
