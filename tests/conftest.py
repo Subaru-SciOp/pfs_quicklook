@@ -6,11 +6,13 @@ import pytest
 class FakeRegistry:
     """Visit records of a Butler registry, served by the fake Butlers it builds
 
-    Parameters
+    Attributes
     ----------
     reachable : bool
         If False, building a Butler raises ConnectionError, as a registry
         that cannot be reached does.
+    open_butlers : int
+        Butlers built and not yet closed
     """
 
     def __init__(self):
@@ -28,8 +30,8 @@ class FakeRegistry:
         self.records.append(SimpleNamespace(id=visit, timespan=timespan))
 
     def queryDimensionRecords(self, element, **kwargs):
-        # Returns every visit, whatever the query: the caller must keep only
-        # the visits of its date.
+        # Ignores the query and returns every visit, so the tests check the
+        # caller's own date filter.
         assert element == "visit"
         return list(self.records)
 

@@ -343,8 +343,7 @@ def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
 
 def add_visits(app, datastore, *visits):
     for visit in visits:
-        timestamp = f"{DATE.replace('-', '')}T050000Z"
-        (datastore / BASE / str(visit) / timestamp).mkdir(parents=True)
+        (datastore / BASE / str(visit)).mkdir(parents=True)
         app.registry.observe(visit, f"{DATE}T04:50:00")
 
 

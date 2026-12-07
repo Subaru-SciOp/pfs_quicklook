@@ -205,9 +205,9 @@ def discover_visits(datastore: str, base_collection: str, obsdate_utc: str):
     """
     logger.info(f"Discovering visits for date: {obsdate_utc}")
 
-    # The registry has the same visits as collections, but queryCollections reads
-    # every collection of the repository to match them and starves the other
-    # threads while it does (#105).
+    # The visits of the base collection are its six-digit directories.
+    # queryCollections finds the same visits, but it reads every collection of
+    # the repository and starves the other threads while it does (#105).
     try:
         names = os.listdir(os.path.join(datastore, base_collection))
     except FileNotFoundError:
@@ -217,8 +217,9 @@ def discover_visits(datastore: str, base_collection: str, obsdate_utc: str):
     if not all_visits:
         return []
 
-    # visit.day_obs is the TAI date of the exposure start, one day late for an
-    # exposure that starts in the last 37 s of a UTC day.
+    # A visit belongs to the UTC date on which its exposure started. OVERLAPS
+    # also returns exposures that started the day before. visit.day_obs is the
+    # TAI date of the start, one day late in the last 37 s of a UTC day.
     start = Time(obsdate_utc, scale="utc")
     day = Timespan(start, start + TimeDelta(1, format="jd"))
     # A live Butler holds a registry connection until it is closed (#116).
