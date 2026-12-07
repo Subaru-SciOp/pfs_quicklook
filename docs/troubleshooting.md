@@ -149,7 +149,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 - Verify with data reduction team that data exists
 - Check datastore directory for expected collections
 - Try different observation date
-- The application dates a visit by its newest run directory (`YYYYMMDDThhmmssZ`). A visit that was reprocessed on a later UTC date is listed under that later date, and it leaves the list at the next refresh
+- The application lists a visit under the UTC date on which its exposure started, as the Butler registry records it. A visit that was reprocessed on a later date stays under the date it was observed
 
 **4. Datastore access issues**:
 - Verify `PFS_DATASTORE` path in `.env` is correct
@@ -163,6 +163,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 - While discovery runs, the dropdown shows "Loading visits..."
 - When it ends, a toast says "Found N visits", or "No visits found for the specified date" when the list is empty
 - If the dropdown shows "Error loading visits", the error toast "Failed to discover visits: ..." gives the reason. Reload the page to try again
+- Visit discovery reads the Butler registry database. If the database cannot be reached, the toast shows the database error
 - If a later refresh fails, the dropdown keeps the visits it had and an error toast appears
 
 ---
@@ -424,14 +425,15 @@ This guide provides solutions to common issues you may encounter while using PFS
 **Normal behavior**:
 - Discovery and each refresh: usually under 1 second
 - Occasionally several seconds (6 seconds was measured once)
-- Discovery has no cache. Each refresh lists all visit directories of the base collection again, so its time grows with the number of visit directories
+- Discovery has no cache. Each refresh lists the visit directories of the base collection and asks the Butler registry database for the visits of the observation date
 
 **Solutions**:
 
-1. **Check the datastore file system**:
+1. **Check the datastore file system and the registry database**:
    - A slow file system makes discovery slow
    - Test how fast `ls` lists the base collection directory
-   - Contact administrator if the file system is slow
+   - A registry database that answers slowly, or not at all, also delays discovery. The dropdown shows "Loading visits..." until the database answers or the connection times out, which can take about two minutes
+   - Contact administrator if the file system or the database is slow
 
 2. **Reduce refresh frequency**:
    - Edit `PFS_VISIT_REFRESH_INTERVAL` in `.env`

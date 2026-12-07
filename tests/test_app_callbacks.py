@@ -108,7 +108,7 @@ def butlers(monkeypatch):
 
 
 @pytest.fixture
-def app(monkeypatch, butlers):
+def app(monkeypatch, butlers, registry):
     # MagicMock invents every attribute, so the one app.py tests for must be absent
     session_context = MagicMock()
     del session_context.app_state
@@ -122,7 +122,7 @@ def app(monkeypatch, butlers):
             type(pn.state), "notifications", property(lambda self: toasts)
         )
         ns["visit_mc"].options = [VISIT, OTHER_VISIT]
-        yield SimpleNamespace(ns=ns, doc=doc, toasts=toasts.shown)
+        yield SimpleNamespace(ns=ns, doc=doc, toasts=toasts.shown, registry=registry)
 
 
 def load(app, visit):
@@ -341,10 +341,10 @@ def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
     assert "Error" in app.ns["status_text"].object
 
 
-def add_visits(datastore, *visits):
+def add_visits(app, datastore, *visits):
     for visit in visits:
-        timestamp = f"{DATE.replace('-', '')}T050000Z"
-        (datastore / BASE / str(visit) / timestamp).mkdir(parents=True)
+        (datastore / BASE / str(visit)).mkdir(parents=True)
+        app.registry.observe(visit, f"{DATE}T04:50:00")
 
 
 def use_datastore(app, datastore):
@@ -366,7 +366,7 @@ def discover(app, datastore):
 
 def test_the_first_discovery_fills_the_visit_list(app, tmp_path):
     app.ns["visit_mc"].options = []
-    add_visits(tmp_path, VISIT, OTHER_VISIT)
+    add_visits(app, tmp_path, VISIT, OTHER_VISIT)
 
     discover(app, tmp_path)
 
@@ -378,7 +378,7 @@ def test_the_first_discovery_fills_the_visit_list(app, tmp_path):
 
 def test_a_refresh_announces_new_visits_and_keeps_the_selection(app, tmp_path):
     app.ns["visit_mc"].value = [VISIT]
-    add_visits(tmp_path, VISIT, OTHER_VISIT, 100003)
+    add_visits(app, tmp_path, VISIT, OTHER_VISIT, 100003)
 
     discover(app, tmp_path)
 
@@ -388,7 +388,7 @@ def test_a_refresh_announces_new_visits_and_keeps_the_selection(app, tmp_path):
 
 
 def test_a_refresh_without_new_visits_shows_no_toast(app, tmp_path):
-    add_visits(tmp_path, VISIT, OTHER_VISIT)
+    add_visits(app, tmp_path, VISIT, OTHER_VISIT)
 
     discover(app, tmp_path)
 
@@ -398,7 +398,7 @@ def test_a_refresh_without_new_visits_shows_no_toast(app, tmp_path):
 
 def test_a_refresh_clears_a_selection_that_is_no_longer_listed(app, tmp_path):
     app.ns["visit_mc"].value = [VISIT]
-    add_visits(tmp_path, OTHER_VISIT)
+    add_visits(app, tmp_path, OTHER_VISIT)
 
     discover(app, tmp_path)
 
@@ -430,6 +430,18 @@ def test_a_failed_visit_refresh_keeps_the_list_and_the_selection(app, tmp_path):
     assert app.ns["visit_mc"].options == [VISIT, OTHER_VISIT]
     assert app.ns["visit_mc"].value == [VISIT]
     assert app.ns["visit_mc"].placeholder == "Error loading visits"
+
+
+def test_a_registry_outage_keeps_the_list_and_the_selection(app, tmp_path):
+    add_visits(app, tmp_path, VISIT, OTHER_VISIT, 100003)
+    app.registry.reachable = False
+    app.ns["visit_mc"].value = [VISIT]
+
+    discover(app, tmp_path)
+
+    assert app.toasts[-1][0] == "error"
+    assert app.ns["visit_mc"].options == [VISIT, OTHER_VISIT]
+    assert app.ns["visit_mc"].value == [VISIT]
 
 
 def test_a_refresh_does_not_start_while_a_discovery_runs(app, tmp_path, monkeypatch):
