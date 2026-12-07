@@ -20,19 +20,20 @@ The app and its tests need the LSST stack's Python. Use that `python`, not `uv`.
 ```bash
 source /work/stack/loadLSST.bash
 setup pfs_pipe2d
-export PYTHONPATH="$LSST_PYTHON_USERLIB:$PYTHONPATH"   # the value from .env
+set -a; source .env; set +a
+export PYTHONPATH="$LSST_PYTHON_USERLIB:$PYTHONPATH"
 python -m pytest tests -q
 ```
 
 `tests/test_app_callbacks.py` runs `app.py` in a fake Bokeh session and calls its callbacks. No server and no real data are needed. Use it for every change to a callback. The tests that need the stack skip themselves without it.
 
-Launch with `bash launch_app.bash` (production, port 5106, `--num-threads 8`) or `bash launch_app.bash dev` (port 5206, `--dev` auto-reload). The URL is `http://<PFS_APP_HOSTNAME>:<port>/quicklook`. The script exits without an error when the host name differs from `PFS_APP_HOSTNAME`.
+Launch with `bash launch_app.bash` (production, port 5106, `--num-threads 8`) or `bash launch_app.bash dev` (port 5206, `--dev` auto-reload). The URL is `http://<PFS_APP_HOSTNAME>:<port>/quicklook`. The script exits with status 0 and starts nothing when `hostname -f` differs from `PFS_APP_HOSTNAME`.
 
-For a test server, run `python -m panel serve app.py --port <free port>` and open `http://localhost:<port>/app`. Panel accepts only the `localhost:<port>` websocket origin by default.
+For a test server, run `python -m panel serve app.py --port <free port> --static-dirs assets=./assets` and open `http://localhost:<port>/app`. Panel accepts only the `localhost:<port>` websocket origin by default.
 
 ## Configuration
 
-`.env` (see [.env.example](.env.example)) is read at every session start.
+The four data keys of `.env` (see [.env.example](.env.example)) are read at every session start. `launch_app.bash` reads `PFS_APP_HOSTNAME` and `LSST_PYTHON_USERLIB` once, at launch.
 
 | Variable | Meaning |
 |---|---|
@@ -54,8 +55,8 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 ### Sessions and threads
 
 - `app.py` runs once for each session, so its module-level widgets belong to one session. Session data lives in `pn.state.curdoc.session_context.app_state` (`get_session_state()`). Do not put session data in `pn.state.cache`, which all sessions share.
-- With `--num-threads`, callbacks and watchers run on worker threads. A write to a Bokeh model from a watcher needs `pn.io.unlocked()`.
-- Bokeh clears the globals of the app module when a session ends. Code that can run after that, such as a background thread or an `on_session_destroyed` hook, must not use module-level names. `discover_visits_in_thread` takes everything as arguments for this reason.
+- With `--num-threads`, callbacks and watchers run on worker threads. A write to a Bokeh model from a callback or a watcher needs `pn.io.unlocked()`. Two callbacks of one session can overlap, so a per-session flag that one callback sets and clears is not safe (`syncing_selection` uses a `threading.local`).
+- The globals of the app module are cleared when a session ends (`Document.destroy`). Code that can run after that, such as a background thread or an `on_session_destroyed` hook, must not use module-level names. `discover_visits_in_thread` takes everything as arguments for this reason.
 - Bokeh removes the periodic callbacks of a session when it destroys the session. No cleanup hook is needed. Panel ignores the return value of a periodic callback, so returning `False` does not stop it.
 - A thread hands a result to its session with `doc.add_next_tick_callback`. On the document of an ended session that call raises `AttributeError`.
 
@@ -63,7 +64,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 
 - A live `Butler` holds one PostgreSQL connection to the registry until it is garbage collected. Do not keep Butlers in the session state or in a cache (#116).
 - Do not call `queryCollections` to find visits. It reads every collection of the repository (8.8 s for 64,615 collections) and slows the other threads (#105). Visit discovery lists the directories of `<datastore>/<base collection>` instead.
-- The PFS Butler has no `exposure` dimension, and the registry has no observation time. The date of a visit comes from the newest timestamp directory `<visit>/YYYYMMDDThhmmssZ`.
+- The PFS Butler has no `exposure` dimension. Visit discovery takes the date of a visit from its newest timestamp directory `<visit>/YYYYMMDDThhmmssZ`, which is the time of the reduction run and not of the observation (#136). The registry's `visit` records carry `day_obs` and an observation `timespan`.
 - A dataset that a visit does not have raises `lsst.daf.butler.DatasetNotFoundError`. Test for the exception type, not for the message text.
 - The 2D images are built in joblib worker processes. What a worker returns must pickle, each worker opens its own Butler, and HoloViews objects are built in the main process.
 
@@ -76,14 +77,16 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 ## Conventions
 
 - Code, comments, documentation, commit messages, issues and pull requests are in English.
-- Every function has a NumPy-style docstring. A comment states a constraint or a reason. It does not repeat the code.
-- Commit subjects look like `fix: <what changed> (#<issue>)`, with `feat`, `fix`, `refactor`, `test` or `docs`.
+- Give every function a NumPy-style docstring. A comment states a constraint or a reason. It does not repeat the code.
+- Commit subjects look like `fix: <what changed> (#<issue>)`, with `feat`, `fix`, `refactor`, `test`, `docs` or `chore`, and an optional scope such as `fix(visits):`.
 - A change to a callback comes with a test in `tests/test_app_callbacks.py`. For a refactoring, write the test against the old code first.
-- The version comes from Git tags (`git describe --tags --match "v*" --always --dirty`). A release is a new tag `vMAJOR.MINOR.PATCH`. No file holds the version. Without Git, `APP_VERSION` is used.
+- The version comes from Git tags (`git describe --tags --match "v*" --always --dirty`). A release is a new tag `vMAJOR.MINOR.PATCH`. `pyproject.toml` holds only a `0.0.0` placeholder. Without Git, `APP_VERSION` is used.
 
 ## Not implemented
 
 Export, multi-visit stacking and the other open ideas are listed in #133.
+
+Measured cost of one full-view resample in `screen_resolution`, as a baseline for changes there: about 20 ms for a 4k 2D image, 35 ms with the overlay, 80 ms for the 1D Image.
 
 ## Contact
 
