@@ -433,7 +433,6 @@ def test_a_failed_visit_refresh_keeps_the_list_and_the_selection(app, tmp_path):
     assert app.ns["visit_mc"].placeholder == "Error loading visits"
 
 
-@pytest.mark.xfail(strict=True, reason="discovery does not read the registry (#136)")
 def test_a_registry_outage_keeps_the_list_and_the_selection(app, tmp_path):
     add_visits(app, tmp_path, VISIT, OTHER_VISIT, 100003)
     app.registry.reachable = False

@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from astropy.time import Time, TimeDelta
 import holoviews as hv
 import numpy as np
 import pandas as pd
@@ -44,7 +45,7 @@ logger.info("HoloViews: WebGL disabled for cross-browser compatibility (Firefox/
 
 # --- LSST/PFS imports ---
 try:
-    from lsst.daf.butler import Butler, DatasetNotFoundError
+    from lsst.daf.butler import Butler, DatasetNotFoundError, Timespan
     from pfs.datamodel import FiberStatus, TargetType
     from pfs.drp.stella import SpectrumSet
     from pfs.drp.stella.subtractSky1d import subtractSky1d
@@ -184,11 +185,7 @@ def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
     return Butler(datastore, collections=[collection], writeable=False)
 
 
-def discover_visits(
-    datastore: str,
-    base_collection: str,
-    obsdate_utc: str | None = None,
-):
+def discover_visits(datastore: str, base_collection: str, obsdate_utc: str):
     """
     List the visits of the base collection directory that were observed on a given date.
 
@@ -198,17 +195,14 @@ def discover_visits(
         Path to Butler datastore
     base_collection : str
         Base collection name (e.g., "u/obsproc/s25a/20250520b")
-    obsdate_utc : str, optional
-        Observation date in "YYYY-MM-DD" format. If None, uses current UTC date.
+    obsdate_utc : str
+        UTC date in "YYYY-MM-DD" format on which the exposures started
 
     Returns
     -------
     list of int
         Sorted list of available visit numbers in descending order (newest first)
     """
-    if obsdate_utc is None:
-        obsdate_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
     logger.info(f"Discovering visits for date: {obsdate_utc}")
 
     # The registry has the same visits as collections, but queryCollections reads
@@ -219,49 +213,24 @@ def discover_visits(
     except FileNotFoundError:
         logger.warning(f"No directory for base collection {base_collection}")
         return []
-    all_visits = [int(name) for name in names if len(name) == 6 and name.isdigit()]
-
-    def observed_on_date(visit):
-        """Whether the newest timestamp directory of a visit falls on obsdate_utc
-
-        The directories are {datastore}/{base_collection}/{visit}/YYYYMMDDThhmmssZ.
-        """
-        try:
-            visit_path = os.path.join(datastore, base_collection, str(visit))
-            timestamps = [
-                d
-                for d in os.listdir(visit_path)
-                if (
-                    os.path.isdir(os.path.join(visit_path, d))
-                    and not d.startswith(".")
-                    and not d.endswith(".dmQa")
-                    and len(d) >= 15
-                    and d[8] == "T"
-                    and d[:8].isdigit()
-                    and d[9:15].isdigit()
-                )
-            ]
-            if not timestamps:
-                return False
-            newest = max(timestamps)
-            return f"{newest[:4]}-{newest[4:6]}-{newest[6:8]}" == obsdate_utc
-        except Exception as e:
-            logger.warning(f"Failed to check visit {visit}: {e}")
-            return False
-
+    all_visits = {int(name) for name in names if len(name) == 6 and name.isdigit()}
     if not all_visits:
         return []
 
-    on_date = Parallel(
-        n_jobs=min(32, len(all_visits)),
-        backend="threading",
-        verbose=1,
-        timeout=300,
-    )(delayed(observed_on_date)(visit) for visit in all_visits)
+    # visit.day_obs is the TAI date of the exposure start, one day late for an
+    # exposure that starts in the last 37 s of a UTC day.
+    start = Time(obsdate_utc, scale="utc")
+    day = Timespan(start, start + TimeDelta(1, format="jd"))
+    # A live Butler holds a registry connection until it is closed (#116).
+    with Butler(datastore, writeable=False) as butler:
+        records = butler.registry.queryDimensionRecords(
+            "visit", where="visit.timespan OVERLAPS day", bind={"day": day}
+        )
+        observed = {
+            record.id for record in records if day.contains(record.timespan.begin)
+        }
 
-    visit_list = sorted(
-        (visit for visit, keep in zip(all_visits, on_date) if keep), reverse=True
-    )
+    visit_list = sorted(all_visits & observed, reverse=True)
     logger.info(
         f"Found {len(visit_list)} visits of {obsdate_utc} among {len(all_visits)}"
     )
