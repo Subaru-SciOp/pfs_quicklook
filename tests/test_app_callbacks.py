@@ -1,3 +1,4 @@
+import pickle
 import runpy
 import threading
 import time
@@ -17,6 +18,8 @@ from bokeh.document import Document
 from panel.io.state import set_curdoc
 
 import quicklook_core as qc
+from bokeh.models import GlyphRenderer, HoverTool
+from fiber_marks import MARK_OFFSET, MAX_MARKED_FIBERS, mark_lines, thin_traces
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
 BASE = "u/obsproc/s26b/20261029a"
@@ -490,15 +493,33 @@ def arm_result(spectrograph, arm, problem=None):
     if problem is not None:
         return qc.FailedArm(spectrograph, arm, problem)
     array = np.arange(64, dtype=np.float32).reshape(8, 8)
-    return qc.ArmImage(spectrograph, arm, array, qc.compute_display_stats(array))
+    return qc.ArmImage(
+        spectrograph,
+        arm,
+        array,
+        qc.compute_display_stats(array),
+        traces=arm_traces(spectrograph),
+    )
 
 
-def show_2d(app, monkeypatch, arms_by_spectrograph):
+def arm_traces(spectrograph):
+    """Traces of fibers 1 to 150 of a spectrograph, 6 pixels apart in x.
+
+    The fibers of spectrograph ``s`` are numbered from ``(s - 1) * 1000 + 1``.
+    """
+    first = (spectrograph - 1) * 1000 + 1
+    fiber_ids = np.arange(first, first + 150)
+    x_centers = np.tile(6.0 * np.arange(150)[:, None], (1, 8))
+    return thin_traces(fiber_ids, x_centers)
+
+
+def show_2d(app, monkeypatch, arms_by_spectrograph, fibers=()):
     """Run Show 2D Images with canned arm results.
 
     ``arms_by_spectrograph`` maps a spectrograph to ``{arm: problem}``. The
     problem is None for an arm with an image, MISSING for an arm without
-    data, or an error message.
+    data, or an error message. ``fibers`` are selected after the visit is
+    loaded and before the images are shown.
     """
     results = [
         arm_result(spectrograph, arm, problem)
@@ -518,6 +539,8 @@ def show_2d(app, monkeypatch, arms_by_spectrograph):
         fake_build,
     )
     load(app, VISIT)
+    if fibers:
+        select_fibers(app, list(fibers))
     app.toasts.clear()
     app.ns["spectro_cbg"].value = list(arms_by_spectrograph)
     app.ns["plot_2d_callback"]()
@@ -716,3 +739,354 @@ def test_an_arm_that_cannot_be_built_has_failed(butlers):
 
     assert result == qc.FailedArm(1, "b", "disk on fire")
     assert butlers.open_butlers == 0
+
+
+class FakeDetectorMap:
+    """Three fibers, stored out of fiber ID order, on a 200-row detector"""
+
+    fiber_ids = np.array([30, 10, 20])
+    x_centers = np.array([[300.0], [100.0], [200.0]]) + np.arange(200) / 100
+
+    def getFiberId(self):
+        return self.fiber_ids
+
+    def getXCenter(self):
+        return self.x_centers
+
+    def getWavelength(self):
+        return 600.0 + self.x_centers / 1000
+
+
+class FakeSpectrumSet:
+    @classmethod
+    def fromPfsArm(cls, pfs_arm):
+        return cls()
+
+    def makeImage(self, dimensions, traces):
+        return SimpleNamespace(array=np.ones((200, 400), dtype=np.float32))
+
+
+class FakeExposureImage:
+    def __init__(self):
+        self.array = np.full((200, 400), 5.0, dtype=np.float32)
+
+    def __isub__(self, other):
+        self.array = self.array - other.array
+        return self
+
+
+@pytest.fixture
+def arm_datasets(butlers, monkeypatch):
+    """Datasets and pipeline steps that let the worker build one arm image"""
+    monkeypatch.setattr(qc, "subtractSky1d", lambda pfs_arm, pfs_config, sky1d: None)
+    monkeypatch.setattr(qc, "SpectrumSet", FakeSpectrumSet)
+    butlers.datasets.update(
+        calexp=lambda: SimpleNamespace(
+            image=FakeExposureImage(), getDimensions=lambda: (400, 200)
+        ),
+        detectorMap=FakeDetectorMap,
+        pfsArm=lambda: SimpleNamespace(flux=None, sky=None),
+        sky1d=lambda: None,
+        fiberProfiles=lambda: SimpleNamespace(
+            makeFiberTracesFromDetectorMap=lambda det_map: None
+        ),
+    )
+    return butlers
+
+
+@pytest.mark.parametrize("overlay", [False, True])
+def test_a_built_arm_carries_the_trace_centres_of_its_fibers(arm_datasets, overlay):
+    result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "b", overlay)
+
+    assert np.all(result.array == 4.0)
+    assert (result.fiber_id_map is not None) == overlay
+    traces = result.traces
+    assert traces.fiber_ids.tolist() == [30, 10, 20]
+    assert traces.rows.tolist() == [0, 64, 128, 192, 199]
+    assert traces.x_centers[:, 0].tolist() == [300.0, 100.0, 200.0]
+    assert traces.x_centers[1].tolist() == pytest.approx([100.0, 100.64, 101.28, 101.92, 101.99])
+    assert arm_datasets.open_butlers == 0
+
+
+def render_2d(app):
+    """Render the 2D images and return their Bokeh figures by image title.
+
+    Rendering runs the plot hooks, as showing the images in a browser does.
+    """
+    figures = {}
+    for pane in app.ns["pane_2d"].select(pn.pane.HoloViews):
+        figure = hv.render(pane.object)
+        figures[figure.title.text] = figure
+    return figures
+
+
+def run_next_ticks(app):
+    """Run the callbacks that the app scheduled for the document's next tick."""
+    for scheduled in list(app.doc.session_callbacks):
+        app.doc.remove_next_tick_callback(scheduled)
+        scheduled.callback()
+
+
+def marked(figure, spectrograph):
+    """The fibers that the lines of a figure mark, two lines for each fiber."""
+    renderer = figure.select_one({"name": "fiber_marks"})
+    if renderer is None:
+        return []
+    xs = renderer.data_source.data["xs"]
+    first = (spectrograph - 1) * 1000 + 1
+    # The left line of fiber ``first + i`` starts at 6 i + 0.5 - MARK_OFFSET
+    return [first + round((line[0] + MARK_OFFSET - 0.5) / 6.0) for line in xs[::2]]
+
+
+def marks_by_arm(figures):
+    return {
+        title: marked(figure, int(title[-2]))
+        for title, figure in figures.items()
+    }
+
+
+def show_marked_2d(app, monkeypatch, spectrographs=(1, 2), fibers=()):
+    arms = {"b": None, "r": None}
+    show_2d(app, monkeypatch, {s: dict(arms) for s in spectrographs}, fibers)
+    return render_2d(app)
+
+
+def test_fibers_chosen_after_the_images_are_shown_are_marked_in_their_spectrograph(
+    app, monkeypatch
+):
+    figures = show_marked_2d(app, monkeypatch)
+
+    select_fibers(app, [2, 1003])
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {
+        "Blue (b1)": [2],
+        "Red (r1)": [2],
+        "Blue (b2)": [1003],
+        "Red (r2)": [1003],
+    }
+
+
+def test_the_marks_are_two_lines_beside_each_trace(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    select_fibers(app, [3])
+    run_next_ticks(app)
+
+    data = figures["Blue (b1)"].select_one({"name": "fiber_marks"}).data_source.data
+    # Fiber 3 has its trace at column 12, and a pixel spans [i, i + 1]
+    assert [line.tolist() for line in data["xs"]] == [
+        [12.5 - MARK_OFFSET, 12.5 - MARK_OFFSET],
+        [12.5 + MARK_OFFSET, 12.5 + MARK_OFFSET],
+    ]
+    assert [line.tolist() for line in data["ys"]] == [[0.5, 7.5], [0.5, 7.5]]
+
+
+def test_fibers_chosen_before_the_images_are_shown_are_marked_at_the_first_render(
+    app, monkeypatch
+):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,), fibers=[4])
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [4], "Red (r1)": [4]}
+
+
+def test_clear_selection_removes_the_marks(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch)
+    select_fibers(app, [2, 3])
+    run_next_ticks(app)
+
+    app.ns["clear_selection_callback"]()
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {title: [] for title in figures}
+
+
+def test_choosing_an_ob_code_marks_its_fibers(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    app.ns["obcode_mc"].value = ["galaxy"]
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [3, 4], "Red (r1)": [3, 4]}
+
+
+def test_checking_table_rows_marks_their_fibers(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    check_table_rows(app, [0, 3])
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [1, 4], "Red (r1)": [1, 4]}
+
+
+def test_only_the_last_of_several_selection_changes_is_drawn(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    select_fibers(app, [1])
+    select_fibers(app, [2])
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [2], "Red (r1)": [2]}
+
+
+def test_a_selection_change_leaves_the_drawing_to_the_next_tick(app, monkeypatch):
+    # Writing the sources of 12 images from the watcher fails under
+    # --num-threads, see "Sessions and threads" in CLAUDE.md.
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    select_fibers(app, [2])
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [], "Red (r1)": []}
+    run_next_ticks(app)
+    assert marks_by_arm(figures) == {"Blue (b1)": [2], "Red (r1)": [2]}
+
+
+def test_a_selection_change_in_an_ended_session_raises_nothing(app, monkeypatch):
+    show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    def ended_session(callback):
+        raise AttributeError("_session_callbacks")
+
+    monkeypatch.setattr(app.doc, "add_next_tick_callback", ended_session)
+
+    select_fibers(app, [2])
+
+    assert app.ns["fibers_mc"].value == [2]
+
+
+def marks_note(app):
+    return app.ns["marks_note"].object
+
+
+def test_too_many_fibers_switch_the_marks_off_and_say_so(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+    select_fibers(app, [2])
+    run_next_ticks(app)
+
+    select_fibers(app, list(range(1, MAX_MARKED_FIBERS + 2)))
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [], "Red (r1)": []}
+    assert marks_note(app) == (
+        f"Fiber marks are off: {MAX_MARKED_FIBERS + 1} fibers selected "
+        f"(limit {MAX_MARKED_FIBERS})."
+    )
+
+
+def test_the_marks_and_the_note_follow_a_selection_back_under_the_limit(
+    app, monkeypatch
+):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+    select_fibers(app, list(range(1, MAX_MARKED_FIBERS + 2)))
+    run_next_ticks(app)
+
+    select_fibers(app, list(range(1, MAX_MARKED_FIBERS + 1)))
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures)["Blue (b1)"] == list(range(1, MAX_MARKED_FIBERS + 1))
+    assert marks_note(app) == ""
+
+
+def test_a_selection_over_the_limit_before_the_images_are_shown_gets_no_marks(
+    app, monkeypatch
+):
+    figures = show_marked_2d(
+        app,
+        monkeypatch,
+        spectrographs=(1,),
+        fibers=range(1, MAX_MARKED_FIBERS + 2),
+    )
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [], "Red (r1)": []}
+    assert "Fiber marks are off" in marks_note(app)
+    header = app.ns["pane_2d"].objects[0]
+    assert app.ns["marks_note"] in header.objects
+
+
+def test_the_marks_do_not_change_the_hover_or_the_image():
+    image = arm_result(1, "b")
+    plain = hv.render(qc.create_arm_view(image))
+    with_marks = hv.render(
+        qc.create_arm_view(image, on_marks=lambda key, source, traces: mark_lines(traces, [2]))
+    )
+
+    def hover_and_image(figure):
+        hover = figure.select_one({"type": HoverTool})
+        data = figure.select_one({"type": GlyphRenderer, "name": None}).data_source.data
+        return hover, data["image"][0]
+
+    plain_hover, plain_image = hover_and_image(plain)
+    hover, shown = hover_and_image(with_marks)
+
+    assert with_marks.select_one({"name": "fiber_marks"}) is not None
+    assert hover.tooltips == plain_hover.tooltips
+    assert [r.name for r in hover.renderers] == [r.name for r in plain_hover.renderers]
+    assert with_marks.select_one({"name": "fiber_marks"}) not in hover.renderers
+    np.testing.assert_array_equal(shown, plain_image)
+
+
+def test_a_second_render_of_a_figure_keeps_the_data_of_its_marks(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None}})
+    plot = hv.renderer("bokeh").get_plot(app.ns["pane_2d"].select(pn.pane.HoloViews)[0].object)
+    select_fibers(app, [2])
+    run_next_ticks(app)
+
+    plot.refresh()
+
+    figure = plot.state
+    assert len(figure.select({"name": "fiber_marks"})) == 1
+    assert marked(figure, 1) == [2]
+
+
+def test_showing_the_images_again_leaves_no_stale_marks_in_the_registry(
+    app, monkeypatch
+):
+    show_marked_2d(app, monkeypatch, spectrographs=(1, 2))
+    registry = app.ns["get_session_state"]()["fiber_marks"]
+    assert sorted(registry) == ["b1", "b2", "r1", "r2"]
+
+    app.ns["spectro_cbg"].value = [1]
+    app.ns["plot_2d_callback"]()
+    render_2d(app)
+
+    assert sorted(registry) == ["b1", "r1"]
+
+
+def test_loading_a_visit_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
+    show_marked_2d(app, monkeypatch)
+
+    load(app, OTHER_VISIT)
+
+    assert app.ns["get_session_state"]()["fiber_marks"] == {}
+
+
+def test_reset_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
+    show_marked_2d(app, monkeypatch)
+
+    app.ns["reset_app"]()
+
+    assert app.ns["get_session_state"]()["fiber_marks"] == {}
+
+
+def test_marks_follow_a_selection_made_from_another_thread(app, monkeypatch):
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    def choose_a_fiber():
+        with set_curdoc(app.doc):
+            select_fibers(app, [2])
+
+    thread = threading.Thread(target=choose_a_fiber)
+    thread.start()
+    thread.join()
+    run_next_ticks(app)
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [2], "Red (r1)": [2]}
+
+
+def test_an_arm_image_with_traces_survives_the_trip_between_processes():
+    image = arm_result(2, "b")
+
+    copy = pickle.loads(pickle.dumps(image))
+
+    assert copy.traces.fiber_ids.tolist() == image.traces.fiber_ids.tolist()
+    np.testing.assert_array_equal(copy.traces.x_centers, image.traces.x_centers)

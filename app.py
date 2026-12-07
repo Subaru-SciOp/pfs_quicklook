@@ -12,6 +12,7 @@ from loguru import logger
 from panel.io.notifications import NotificationArea
 
 from display_range import DEFAULT_DISPLAY_RANGE, DISPLAY_RANGE_MODES, display_limits
+from fiber_marks import MAX_MARKED_FIBERS, mark_lines
 from quicklook_core import (
     ARM_NAMES,
     BASE_COLLECTION,
@@ -79,6 +80,8 @@ def get_session_state():
             "plot_1d": None,
             # {group: {image_key: (LinearColorMapper, DisplayStats)}}
             "color_mappers": {"2d": {}, "1d_image": {}},
+            # {image_key: (ColumnDataSource of the fiber marks, FiberTraces)}
+            "fiber_marks": {},
             "visit_discovery_thread": None,
             "config": {  # Session-specific configuration
                 "datastore": None,
@@ -292,6 +295,9 @@ range_2d_sel = pn.widgets.RadioButtonGroup(
     variant="outline",
     align="center",
 )
+marks_note = pn.pane.HTML(
+    "", align="center", styles={"color": "#666", "font-size": "0.9em"}
+)
 range_1d_image_sel = pn.widgets.RadioButtonGroup(
     label="Display range",
     options=DISPLAY_RANGE_MODES,
@@ -384,6 +390,11 @@ def clear_color_mappers(group=None):
         registries[name].clear()
 
 
+def clear_fiber_marks():
+    """Forget the registered fiber marks, when the 2D images go away."""
+    get_session_state()["fiber_marks"].clear()
+
+
 def make_mapper_registrar(group):
     """Return an ``on_mapper`` callback that stores mappers in ``group``'s registry.
 
@@ -401,6 +412,72 @@ def make_mapper_registrar(group):
         mapper.update(low=low, high=high)
 
     return on_mapper
+
+
+def marked_fibers():
+    """Return the fibers whose traces are marked on the 2D images
+
+    Returns
+    -------
+    list of int
+        The selected fibers, or none if more than ``MAX_MARKED_FIBERS`` are
+        selected. Then the lines would cover the images.
+    """
+    fibers = fibers_mc.value
+    return list(fibers) if len(fibers) <= MAX_MARKED_FIBERS else []
+
+
+def update_marks_note():
+    """Say in the header of the 2D tab that the fiber marks are off, if they are."""
+    n_selected = len(fibers_mc.value)
+    marks_note.object = (
+        f"Fiber marks are off: {n_selected} fibers selected "
+        f"(limit {MAX_MARKED_FIBERS})."
+        if n_selected > MAX_MARKED_FIBERS
+        else ""
+    )
+
+
+def make_marks_registrar():
+    """Return an ``on_marks`` callback that registers the fiber marks of an image
+
+    The callback runs when an image is first rendered. It returns the lines
+    of the fibers selected at that moment.
+    """
+    registry = get_session_state()["fiber_marks"]
+
+    def on_marks(key, source, traces):
+        registry[key] = (source, traces)
+        return mark_lines(traces, marked_fibers())
+
+    return on_marks
+
+
+def schedule_fiber_marks_update(event=None):
+    """Redraw the fiber marks on the next tick of the session's document
+
+    Watcher of the Fiber ID widget. Under ``--num-threads`` another callback
+    of the session can end the document hold while a loop writes the data of
+    the 12 images, and Bokeh then raises ``RuntimeError``. A write from a
+    next-tick callback holds the document for the whole loop. The write reads
+    the selection when it runs, so several changes in a row are harmless.
+    """
+    registry = get_session_state()["fiber_marks"]
+
+    def redraw():
+        fibers = marked_fibers()
+        update_marks_note()
+        # A copy: Show 2D Images, Load Visit and Reset clear the registry
+        # from another thread, without the document lock.
+        for source, traces in list(registry.values()):
+            source.data = mark_lines(traces, fibers)
+
+    try:
+        pn.state.curdoc.add_next_tick_callback(redraw)
+    except AttributeError:
+        # Document.destroy deletes the callback lists, so scheduling on an
+        # ended session raises AttributeError.
+        pass
 
 
 def apply_display_range(group, event):
@@ -469,6 +546,7 @@ def load_data_callback(event=None):
     pane_1d_image.objects = []
     get_session_state()["plot_1d"] = None
     clear_color_mappers()
+    clear_fiber_marks()
 
     try:
         status_text.object = f"**Loading visit {visit}...**"
@@ -775,7 +853,7 @@ def clear_selection_callback(event=None):
     pn.state.notifications.info("Selection cleared", duration=2000)
 
 
-def build_spectrograph_panel(results, range_mode, on_mapper):
+def build_spectrograph_panel(results, range_mode, on_mapper, on_marks):
     """Lay out the 2D images of one spectrograph
 
     Parameters
@@ -786,6 +864,8 @@ def build_spectrograph_panel(results, range_mode, on_mapper):
         Display range mode of the images
     on_mapper : callable
         Receives the color mapper of each image when it is rendered
+    on_marks : callable
+        Receives the fiber marks of each image when it is first rendered
 
     Returns
     -------
@@ -805,7 +885,7 @@ def build_spectrograph_panel(results, range_mode, on_mapper):
             errors.append((arm_name, result.error))
         else:
             try:
-                view = create_arm_view(result, range_mode, on_mapper)
+                view = create_arm_view(result, range_mode, on_mapper, on_marks)
             except Exception as e:
                 logger.error(
                     f"Failed to create the image of {result.arm}{result.spectrograph}: {e}"
@@ -895,7 +975,9 @@ def plot_2d_callback(event=None):
             "**Checking data availability and creating 2D plots (may take a while)...**"
         )
         clear_color_mappers("2d")
+        clear_fiber_marks()
         on_mapper = make_mapper_registrar("2d")
+        on_marks = make_marks_registrar()
 
         results = build_2d_arrays_multi_spectrograph(
             datastore=datastore,
@@ -914,6 +996,7 @@ def plot_2d_callback(event=None):
                 [result for result in results if result.spectrograph == spectro],
                 range_mode,
                 on_mapper,
+                on_marks,
             )
             if panel is None:
                 continue
@@ -942,8 +1025,13 @@ def plot_2d_callback(event=None):
             logger.error(f"Failed to show 2D image: no arm of {failed_names} has an image")
             return
 
+        update_marks_note()
         pane_2d.objects = [
-            pn.Row(pn.pane.HTML("Display range:", align="center"), range_2d_sel),
+            pn.Row(
+                pn.pane.HTML("Display range:", align="center"),
+                range_2d_sel,
+                marks_note,
+            ),
             spectrograph_tabs,
         ]
         if failed:
@@ -1223,6 +1311,7 @@ def reset_app(event=None):
     pane_1d_image.objects = []
     get_session_state()["plot_1d"] = None
     clear_color_mappers()
+    clear_fiber_marks()
     log_md.object = "**Reset.**"
     status_text.object = "**Ready**"
 
@@ -1426,6 +1515,8 @@ btn_reset.on_click(reset_app)
 btn_clear_selection.on_click(clear_selection_callback)
 obcode_mc.param.watch(on_obcode_change, "value")
 fibers_mc.param.watch(on_fiber_change, "value")
+# Not through on_fiber_change: that returns early while the app syncs widgets
+fibers_mc.param.watch(schedule_fiber_marks_update, "value")
 bin_1d_sel.param.watch(on_bin_1d_change, "value")
 range_2d_sel.param.watch(lambda event: apply_display_range("2d", event), "value")
 range_1d_image_sel.param.watch(

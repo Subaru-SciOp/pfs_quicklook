@@ -72,6 +72,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 
 - Images go to the browser as raw float32 values at screen resolution, with a linear color mapper. The range selector changes the limits of the Bokeh color mapper and sends no image data. A re-render resets the limits, so the `on_mapper` plot hook applies the selector's value on every render.
 - WebGL is off (`hv.renderer("bokeh").webgl = False`). Firefox over VPN fails with `(regl) invalid width`. Chrome works with WebGL, but the app cannot choose the browser.
+- The fiber marks are drawn from `schedule_fiber_marks_update`, which only schedules the write with `doc.add_next_tick_callback`. Setting the data of the 12 sources from the watcher inside `pn.io.unlocked()` fails with `RuntimeError: _pending_writes should be non-None when we have a document lock ...` after the first source, because another callback of the same session ends the document hold while the loop runs. A next-tick callback holds the document for the whole loop. The marks have their own watcher on `fibers_mc`, because `on_fiber_change` returns early while the app syncs the widgets.
 - `app.py` patches Panel's notification script. Panel 1.5.5 to at least 1.11.2 does not declare the loop variable, so the timer of an older toast dismisses the newest one. Delete the patch when a Panel release fixes it.
 
 ## Conventions
@@ -85,7 +86,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 
 ## Not implemented
 
-Multi-visit stacking is not implemented, and it is not planned until a user asks for it. #133 records that decision and the other ideas that were dropped. Marking the selected fibers on the 2D image is #144.
+Multi-visit stacking is not implemented, and it is not planned until a user asks for it. #133 records that decision and the other ideas that were dropped.
 
 Measured cost of one full-view resample in `screen_resolution` on the 40-core server, as a baseline for changes there: about 20 ms for a 4k 2D image, 35 ms with the overlay, 80 ms for the 1D Image.
 

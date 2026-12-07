@@ -22,6 +22,7 @@ from display_range import (
     compute_display_stats,
     display_limits,
 )
+from fiber_marks import FiberTraces, thin_traces
 from loguru import logger
 from screen_resolution import refresh_on_doubletap, screen_resolution
 from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_columns
@@ -128,6 +129,7 @@ DATASTORE, BASE_COLLECTION, OBSDATE_UTC, VISIT_REFRESH_INTERVAL = (
 )
 
 # Constants
+MARK_COLOR = "#ff2d55"  # lines that mark the traces of the selected fibers
 ARM_NAMES = {"b": "Blue", "r": "Red", "n": "NIR", "m": "Medium-Red"}
 
 
@@ -567,7 +569,8 @@ def _create_detectormap_overlay(det_map, height, width, arm, spectrograph):
 class ArmImage:
     """Sky-subtracted 2D image of one arm of one spectrograph
 
-    The overlay maps are either both arrays or both None.
+    The overlay maps are either both arrays or both None. ``traces`` is None
+    when the image comes without trace centres.
     """
 
     spectrograph: int
@@ -576,6 +579,7 @@ class ArmImage:
     stats: DisplayStats
     fiber_id_map: np.ndarray | None = None
     wavelength_map: np.ndarray | None = None
+    traces: FiberTraces | None = None
 
 
 @dataclass(frozen=True)
@@ -687,8 +691,17 @@ def _build_single_2d_array(
         else:
             fiber_id_map = wavelength_map = None
 
+        # The marks of the selected fibers do not depend on the overlay switch.
+        trace_centres = thin_traces(det_map.getFiberId(), det_map.getXCenter())
+
         return ArmImage(
-            spectrograph, arm, image_array, display_stats, fiber_id_map, wavelength_map
+            spectrograph,
+            arm,
+            image_array,
+            display_stats,
+            fiber_id_map,
+            wavelength_map,
+            trace_centres,
         )
 
     except DatasetNotFoundError as e:
@@ -749,7 +762,31 @@ def _color_mapper_hook(on_mapper, key, stats):
     return hook
 
 
-def create_arm_view(arm_image, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None):
+def _fiber_marks_hook(on_marks, key, traces):
+    """Build a plot hook that draws the fiber marks once for each figure."""
+
+    def hook(plot, element):
+        fig = plot.state
+        if fig.select_one({"name": "fiber_marks"}) is not None:
+            return
+        source = ColumnDataSource(data={"xs": [], "ys": []})
+        source.data = on_marks(key, source, traces)
+        fig.multi_line(
+            "xs",
+            "ys",
+            source=source,
+            name="fiber_marks",
+            line_color=MARK_COLOR,
+            line_width=1,
+            line_alpha=0.9,
+        )
+
+    return hook
+
+
+def create_arm_view(
+    arm_image, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None, on_marks=None
+):
     """
     Create the HoloViews view of one arm image.
     Must be called in main thread (HoloViews objects are not pickle-able).
@@ -772,6 +809,12 @@ def create_arm_view(arm_image, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None)
     on_mapper : callable, optional
         Called as ``on_mapper(key, color_mapper, stats)`` when the plot is
         rendered, with ``key = f"{arm}{spectrograph}"``.
+    on_marks : callable, optional
+        Called as ``on_marks(key, source, traces)`` when the plot is first
+        rendered, with the same key. ``source`` is the data source of the
+        lines that mark fibers on the image, and ``traces`` the ``FiberTraces``
+        of the arm. It returns the lines to draw first, as ``mark_lines``
+        does. Nothing is drawn without it, or if the image has no traces.
 
     Returns
     -------
@@ -844,6 +887,8 @@ def create_arm_view(arm_image, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None)
         if on_mapper is not None
         else []
     )
+    if on_marks is not None and arm_image.traces is not None:
+        hooks.append(_fiber_marks_hook(on_marks, f"{arm}{spectrograph}", arm_image.traces))
 
     view = view.opts(
         hv.opts.Image(
