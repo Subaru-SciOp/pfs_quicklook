@@ -862,6 +862,31 @@ def test_only_the_last_of_several_selection_changes_is_drawn(app, monkeypatch):
     assert marks_by_arm(figures) == {"Blue (b1)": [2], "Red (r1)": [2]}
 
 
+def test_a_selection_change_leaves_the_drawing_to_the_next_tick(app, monkeypatch):
+    # Writing the sources of 12 images from the watcher fails under
+    # --num-threads, see "Sessions and threads" in CLAUDE.md.
+    figures = show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    select_fibers(app, [2])
+
+    assert marks_by_arm(figures) == {"Blue (b1)": [], "Red (r1)": []}
+    run_next_ticks(app)
+    assert marks_by_arm(figures) == {"Blue (b1)": [2], "Red (r1)": [2]}
+
+
+def test_a_selection_change_in_an_ended_session_raises_nothing(app, monkeypatch):
+    show_marked_2d(app, monkeypatch, spectrographs=(1,))
+
+    def ended_session(callback):
+        raise AttributeError("_session_callbacks")
+
+    monkeypatch.setattr(app.doc, "add_next_tick_callback", ended_session)
+
+    select_fibers(app, [2])
+
+    assert app.ns["fibers_mc"].value == [2]
+
+
 def marks_note(app):
     return app.ns["marks_note"].object
 
@@ -953,11 +978,11 @@ def test_showing_the_images_again_leaves_no_stale_marks_in_the_registry(
     registry = app.ns["get_session_state"]()["fiber_marks"]
     assert sorted(registry) == ["b1", "b2", "r1", "r2"]
 
-    show_2d(app, monkeypatch, {3: {"b": None}})
-
-    assert registry == {}
+    app.ns["spectro_cbg"].value = [1]
+    app.ns["plot_2d_callback"]()
     render_2d(app)
-    assert sorted(registry) == ["b3"]
+
+    assert sorted(registry) == ["b1", "r1"]
 
 
 def test_loading_a_visit_leaves_no_stale_marks_in_the_registry(app, monkeypatch):
