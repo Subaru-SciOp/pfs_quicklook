@@ -12,6 +12,7 @@ import pytest
 
 pytest.importorskip("lsst.daf.butler")
 
+import holoviews as hv
 import panel as pn
 from bokeh.document import Document
 from panel.io.state import set_curdoc
@@ -325,3 +326,205 @@ def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
     )
 
     assert delivered == []
+
+
+MISSING = "missing"
+
+
+def arm_result(spectrograph, arm, problem=None):
+    if problem == MISSING:
+        return qc.MissingArm(spectrograph, arm)
+    if problem is not None:
+        return qc.FailedArm(spectrograph, arm, problem)
+    array = np.arange(64, dtype=np.float32).reshape(8, 8)
+    return qc.ArmImage(spectrograph, arm, array, qc.compute_display_stats(array))
+
+
+def show_2d(app, monkeypatch, arms_by_spectrograph):
+    """Run Show 2D Images with canned arm results.
+
+    ``arms_by_spectrograph`` maps a spectrograph to ``{arm: problem}``. The
+    problem is None for an arm with an image, MISSING for an arm without
+    data, or an error message.
+    """
+    results = [
+        arm_result(spectrograph, arm, problem)
+        for spectrograph, arms in arms_by_spectrograph.items()
+        for arm, problem in arms.items()
+    ]
+    requested = {}
+
+    def fake_build(**kwargs):
+        requested.update(kwargs)
+        app.ns["tabs"].active = 0
+        return results
+
+    monkeypatch.setitem(
+        app.ns["plot_2d_callback"].__globals__,
+        "build_2d_arrays_multi_spectrograph",
+        fake_build,
+    )
+    load(app, VISIT)
+    app.toasts.clear()
+    app.ns["spectro_cbg"].value = list(arms_by_spectrograph)
+    app.ns["plot_2d_callback"]()
+    return requested
+
+
+def shown_2d(app):
+    """Map each spectrograph tab to (image titles in order, note texts)."""
+    spectrograph_tabs = app.ns["pane_2d"].select(pn.Tabs)[0]
+    return {
+        name: (
+            [hv.render(pane.object).title.text for pane in tab.select(pn.pane.HoloViews)],
+            [note.object for note in tab.select(pn.pane.Markdown)],
+        )
+        for name, tab in zip(spectrograph_tabs._names, spectrograph_tabs.objects)
+    }
+
+
+def test_2d_images_show_the_arms_of_a_red_visit_and_name_the_missing_arm(
+    app, monkeypatch
+):
+    requested = show_2d(
+        app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": MISSING}}
+    )
+
+    assert shown_2d(app) == {
+        "SM1": (
+            ["Blue (b1)", "Red (r1)", "NIR (n1)"],
+            ["_Note: Medium-Red arm(s) not available for this visit_"],
+        )
+    }
+    assert app.toasts == [("success", "2D plot created for 1 spectrograph(s)")]
+    assert requested["spectrographs"] == [1]
+    assert requested["arms"] == ["b", "r", "n", "m"]
+    assert sorted(app.ns["get_session_state"]()["color_mappers"]["2d"]) == [
+        "b1",
+        "n1",
+        "r1",
+    ]
+
+
+def test_2d_images_put_the_medium_red_arm_between_blue_and_nir(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": MISSING, "n": None, "m": None}})
+
+    assert shown_2d(app) == {
+        "SM1": (
+            ["Blue (b1)", "Medium-Red (m1)", "NIR (n1)"],
+            ["_Note: Red arm(s) not available for this visit_"],
+        )
+    }
+
+
+def test_2d_images_put_the_medium_red_arm_last_next_to_a_red_arm(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": None}})
+
+    assert shown_2d(app) == {
+        "SM1": (["Blue (b1)", "Red (r1)", "NIR (n1)", "Medium-Red (m1)"], [])
+    }
+
+
+def test_2d_images_report_an_arm_that_failed_below_the_other_arms(app, monkeypatch):
+    show_2d(
+        app,
+        monkeypatch,
+        {1: {"b": None, "r": None, "n": "disk on fire", "m": MISSING}},
+    )
+
+    assert shown_2d(app) == {
+        "SM1": (
+            ["Blue (b1)", "Red (r1)"],
+            [
+                "_Note: Medium-Red arm(s) not available for this visit_\n\n"
+                "_Error loading NIR: disk on fire_"
+            ],
+        )
+    }
+
+
+def test_2d_images_leave_out_a_spectrograph_without_any_image(app, monkeypatch):
+    requested = show_2d(
+        app,
+        monkeypatch,
+        {
+            1: {"b": None, "r": MISSING, "n": MISSING, "m": MISSING},
+            2: {"b": MISSING, "r": MISSING, "n": MISSING, "m": MISSING},
+            3: {"b": "disk on fire", "r": MISSING, "n": MISSING, "m": MISSING},
+        },
+    )
+
+    assert list(shown_2d(app)) == ["SM1"]
+    assert app.toasts == [("success", "2D plot created for 1 spectrograph(s)")]
+    assert requested["spectrographs"] == [1, 2, 3]
+
+
+def test_2d_images_without_any_image_are_an_error(app, monkeypatch):
+    show_2d(
+        app,
+        monkeypatch,
+        {1: {"b": MISSING, "r": MISSING, "n": MISSING, "m": MISSING}},
+    )
+
+    assert [kind for kind, _ in app.toasts] == ["error"]
+    assert app.ns["pane_2d"].objects[0].object.startswith(
+        "**Error:** No 2D plots were successfully created."
+    )
+    assert app.ns["status_text"].object == "**Error creating 2D plot**"
+
+
+def test_2d_images_need_a_spectrograph(app, monkeypatch):
+    show_2d(app, monkeypatch, {})
+
+    assert app.toasts == [("warning", "Select at least one spectrograph.")]
+    assert not app.ns["btn_plot_2d"].disabled
+
+
+def test_2d_images_end_on_the_2d_tab_with_the_buttons_enabled(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": MISSING}})
+
+    assert app.ns["tabs"].active == 1
+    assert app.ns["status_text"].object == f"**2D plot created for visit {VISIT}**"
+    assert plot_buttons_disabled(app) == [False, False, False]
+    assert not app.ns["btn_load_data"].disabled
+
+
+def test_2d_images_order_the_tabs_by_spectrograph_number(app, monkeypatch):
+    requested = show_2d(
+        app,
+        monkeypatch,
+        {
+            3: {"b": None, "r": MISSING, "n": MISSING, "m": MISSING},
+            1: {"b": None, "r": MISSING, "n": MISSING, "m": MISSING},
+        },
+    )
+
+    assert list(shown_2d(app)) == ["SM1", "SM3"]
+    assert requested["spectrographs"] == [1, 3]
+    assert "- spectrographs: SM1, SM3\n" in app.ns["log_md"].object
+
+
+class ButlerThatRaises:
+    def __init__(self, error):
+        self.error = error
+
+    def get(self, name, *args, **kwargs):
+        raise self.error
+
+
+def test_an_arm_without_a_dataset_is_missing(monkeypatch):
+    error = qc.DatasetNotFoundError("Dataset calexp could not be found")
+    monkeypatch.setattr(qc, "get_butler", lambda *args: ButlerThatRaises(error))
+
+    result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "m")
+
+    assert result == qc.MissingArm(1, "m")
+
+
+def test_an_arm_that_cannot_be_built_has_failed(monkeypatch):
+    error = RuntimeError("disk on fire")
+    monkeypatch.setattr(qc, "get_butler", lambda *args: ButlerThatRaises(error))
+
+    result = qc._build_single_2d_array("datastore", BASE, VISIT, 1, "b")
+
+    assert result == qc.FailedArm(1, "b", "disk on fire")

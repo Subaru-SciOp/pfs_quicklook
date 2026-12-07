@@ -16,11 +16,13 @@ from quicklook_core import (
     DATASTORE,
     OBSDATE_UTC,
     VISIT_REFRESH_INTERVAL,
+    FailedArm,
+    MissingArm,
     build_1d_bokeh_figure_single_visit,
     build_1d_spectra_as_image,
     build_2d_arrays_multi_spectrograph,
     check_pfsmerged_exists,
-    create_holoviews_from_arrays,
+    create_arm_view,
     create_pfsconfig_dataframe,
     discover_visits,
     load_visit_data,
@@ -132,8 +134,8 @@ def get_config():
 # --- Widgets ---
 spectro_cbg = pn.widgets.CheckButtonGroup(
     label="Spectrograph",
-    options=[f"SM{i}" for i in range(1, 5)],
-    value=[f"SM{i}" for i in range(1, 5)],
+    options={f"SM{i}": i for i in range(1, 5)},
+    value=[1, 2, 3, 4],
     color="primary",
     variant="outline",
     sizing_mode="stretch_width",
@@ -858,6 +860,67 @@ def clear_selection_callback(event=None):
     pn.state.notifications.info("Selection cleared", duration=2000)
 
 
+def build_spectrograph_panel(results, range_mode, on_mapper):
+    """Lay out the 2D images of one spectrograph
+
+    Parameters
+    ----------
+    results : list of ArmImage, MissingArm or FailedArm
+        Results of the arms of one spectrograph
+    range_mode : str
+        Display range mode of the images
+    on_mapper : callable
+        Receives the color mapper of each image when it is rendered
+
+    Returns
+    -------
+    panel.Row, panel.Column or None
+        The arm images in a row, blue first. A note below the row names the
+        arms that are missing or failed. None if no arm has an image.
+    """
+    panes, missing, errors = {}, [], []
+    for result in results:
+        arm_name = ARM_NAMES.get(result.arm, result.arm)
+        if isinstance(result, MissingArm):
+            missing.append(arm_name)
+        elif isinstance(result, FailedArm):
+            errors.append((arm_name, result.error))
+        else:
+            try:
+                view = create_arm_view(result, range_mode, on_mapper)
+            except Exception as e:
+                logger.error(
+                    f"Failed to create the image of {result.arm}{result.spectrograph}: {e}"
+                )
+                errors.append((arm_name, str(e)))
+            else:
+                # No sizing_mode, to keep the aspect ratio set in HoloViews
+                panes[result.arm] = pn.pane.HoloViews(view, backend="bokeh")
+
+    if not panes:
+        return None
+
+    display_order = "brnm" if "r" in panes else "bmn"
+    arm_row = pn.Row(
+        *(panes[arm] for arm in display_order if arm in panes),
+        sizing_mode="stretch_width",
+    )
+
+    notes = []
+    if missing:
+        notes.append(f"_Note: {', '.join(missing)} arm(s) not available for this visit_")
+    notes.extend(f"_Error loading {arm_name}: {error}_" for arm_name, error in errors)
+    if not notes:
+        return arm_row
+
+    notes_md = pn.pane.Markdown(
+        "\n\n".join(notes),
+        sizing_mode="stretch_width",
+        styles={"font-size": "0.9em", "color": "#666"},
+    )
+    return pn.Column(arm_row, notes_md, sizing_mode="stretch_width")
+
+
 def plot_2d_callback(event=None):
     """Create 2D plot with support for multiple arms and spectrographs
 
@@ -884,228 +947,53 @@ def plot_2d_callback(event=None):
         pn.state.notifications.warning("Load data first.", duration=3000)
         return
 
-    # Disable all buttons during processing
-    toggle_buttons(disabled=True, include_load=True)
-
-    visit = state["visit_data"]["visit"]
-
-    # Get session configuration
-    datastore, base_collection, _, _ = get_config()
-
-    # Get pre-loaded pfsConfig from session state (already loaded in load_data_callback)
-    # This avoids redundant Butler.get() calls for each arm (saves ~0.177s × 15 arms = ~2.7s)
-    pfs_config_shared = state["visit_data"]["pfsConfig"]
-    if pfs_config_shared is None:
-        logger.warning("pfsConfig not found in session state, will be loaded per-arm")
-    else:
-        logger.info("Using pre-loaded pfsConfig from session state (optimization)")
-
-    spectro_selection = (
-        spectro_cbg.value
-        if isinstance(spectro_cbg.value, list)
-        else [spectro_cbg.value]
-    )
-    spectros = []
-    for item in spectro_selection:
-        label = str(item).strip()
-        if not label.startswith("SM"):
-            logger.warning(f"Ignoring unexpected spectrograph label: {item}")
-            continue
-
-        try:
-            spectros.append(int(label[2:]))
-        except ValueError:
-            logger.warning(f"Ignoring malformed spectrograph label: {item}")
-
+    spectros = sorted(spectro_cbg.value)
     if not spectros:
         pn.state.notifications.warning(
             "Select at least one spectrograph.", duration=3000
         )
-        toggle_buttons(disabled=False, include_load=True)
         return
-    # Always attempt to load all 4 arms
+
+    toggle_buttons(disabled=True, include_load=True)
+
+    visit = state["visit_data"]["visit"]
+    datastore, base_collection, _, _ = get_config()
     all_arms = ["b", "r", "n", "m"]
     fibers = fibers_mc.value if fibers_mc.value else None
-
     enable_detmap_overlay = detmap_overlay_switch.value
     range_mode = range_2d_sel.value
 
     try:
-        # Show loading spinner in 2D tab
         show_loading_spinner("Processing 2D images (may take a while)...", tab_index=1)
-        tabs.active = 1  # Switch to 2D tab to show spinner
+        tabs.active = 1
 
         status_text.object = (
             "**Checking data availability and creating 2D plots (may take a while)...**"
         )
-        logger.info(
-            f"Attempting to load all {len(all_arms)} arms for {len(spectros)} spectrographs"
-        )
-
-        logger.info(
-            f"Building arrays for {len(spectros)} spectrographs × {len(all_arms)} arms with unified parallelism"
-        )
-        spectrograph_panels = {}
         clear_color_mappers("2d")
         on_mapper = make_mapper_registrar("2d")
 
-        try:
-            array_results_by_spec = build_2d_arrays_multi_spectrograph(
-                datastore=datastore,
-                base_collection=base_collection,
-                visit=visit,
-                spectrographs=spectros,
-                arms=all_arms,
-                enable_detmap_overlay=enable_detmap_overlay,
-                fiber_ids=fibers if enable_detmap_overlay else None,
-                n_jobs=16,
-                pfsConfig_preloaded=pfs_config_shared,
-            )
-        except Exception as e:
-            logger.error(f"Failed to build 2D arrays: {e}")
-            raise
+        results = build_2d_arrays_multi_spectrograph(
+            datastore=datastore,
+            base_collection=base_collection,
+            visit=visit,
+            spectrographs=spectros,
+            arms=all_arms,
+            enable_detmap_overlay=enable_detmap_overlay,
+            fiber_ids=fibers if enable_detmap_overlay else None,
+            n_jobs=16,
+            pfsConfig_preloaded=state["visit_data"]["pfsConfig"],
+        )
 
-        logger.info("Arrays built, now creating HoloViews images in main thread")
-
+        spectrograph_panels = {}
         for spectro in spectros:
-            array_results = array_results_by_spec.get(spectro, [])
-            if array_results is not None:
-                try:
-                    arm_results = create_holoviews_from_arrays(
-                        array_results, spectro, range_mode, on_mapper
-                    )
-                    error = None
-                except Exception as e:
-                    logger.error(
-                        f"Failed to create HoloViews images for SM{spectro}: {e}"
-                    )
-                    arm_results = None
-                    error = str(e)
-            else:
-                arm_results = None
-                error = "No array results available"
-
-            logger.info(
-                f"Processing SM{spectro}: arm_results type={type(arm_results)}, error={error}"
+            panel = build_spectrograph_panel(
+                [result for result in results if result.spectrograph == spectro],
+                range_mode,
+                on_mapper,
             )
-
-            if arm_results is not None and error is None:
-                # Verify arm_results is a list
-                if not isinstance(arm_results, list):
-                    logger.error(
-                        f"SM{spectro}: arm_results is not a list, got {type(arm_results)}: {arm_results}"
-                    )
-                    pn.state.notifications.error(
-                        f"Invalid result type for SM{spectro}", duration=5000
-                    )
-                    continue
-
-                # Separate successful plots from missing/error arms
-                successful_arms = {}  # arm -> HoloViews pane
-                missing_arms = []  # List of missing arm names
-                error_arms = []  # List of (arm, error_msg) tuples for real errors
-
-                try:
-                    for arm, hv_img, arm_error in arm_results:
-                        if hv_img is not None and arm_error is None:
-                            # Successfully loaded
-                            successful_arms[arm] = pn.pane.HoloViews(
-                                hv_img,
-                                backend="bokeh",
-                                # Don't use sizing_mode to preserve aspect ratio set in HoloViews
-                            )
-                        else:
-                            # Check if it's a "not found" error (data doesn't exist)
-                            is_not_found = (
-                                arm_error and "could not be found" in arm_error
-                            )
-
-                            arm_name = ARM_NAMES.get(arm, arm)
-
-                            if is_not_found:
-                                # Data doesn't exist - add to missing list
-                                missing_arms.append(arm_name)
-                                logger.info(
-                                    f"SM{spectro} {arm_name}: Data not available (expected for some configurations)"
-                                )
-                            else:
-                                # Real error - add to error list
-                                error_arms.append((arm_name, arm_error))
-                                logger.warning(f"SM{spectro} {arm_name}: {arm_error}")
-
-                except Exception as e:
-                    logger.error(f"Error iterating arm_results for SM{spectro}: {e}")
-                    pn.state.notifications.error(
-                        f"Error processing arms for SM{spectro}: {e}", duration=5000
-                    )
-                    continue
-
-                # Determine display order based on which arms are available
-                # brn order: b, r, n
-                # bmn order: b, m, n
-                if successful_arms:
-                    # Check if we have 'r' or 'm' to determine order
-                    has_r = "r" in successful_arms
-                    has_m = "m" in successful_arms
-
-                    if has_r and not has_m:
-                        # brn configuration
-                        display_order = ["b", "r", "n"]
-                    elif has_m and not has_r:
-                        # bmn configuration
-                        display_order = ["b", "m", "n"]
-                    elif has_r and has_m:
-                        # Both exist (unusual), prefer brn order
-                        display_order = ["b", "r", "n", "m"]
-                    else:
-                        # Only b and/or n
-                        display_order = ["b", "n"]
-
-                    # Create arm panes in the determined order
-                    arm_panes = [
-                        successful_arms[arm]
-                        for arm in display_order
-                        if arm in successful_arms
-                    ]
-
-                    # Create the row with successful arms
-                    arm_row = pn.Row(*arm_panes, sizing_mode="stretch_width")
-
-                    # Create informational notes for missing/error arms
-                    notes = []
-                    if missing_arms:
-                        missing_str = ", ".join(missing_arms)
-                        notes.append(
-                            f"_Note: {missing_str} arm(s) not available for this visit_"
-                        )
-
-                    if error_arms:
-                        for arm_name, err_msg in error_arms:
-                            notes.append(f"_Error loading {arm_name}: {err_msg}_")
-
-                    # Combine row and notes
-                    if notes:
-                        notes_md = pn.pane.Markdown(
-                            "\n\n".join(notes),
-                            sizing_mode="stretch_width",
-                            styles={"font-size": "0.9em", "color": "#666"},
-                        )
-                        spectrograph_panels[spectro] = pn.Column(
-                            arm_row, notes_md, sizing_mode="stretch_width"
-                        )
-                    else:
-                        spectrograph_panels[spectro] = arm_row
-                else:
-                    logger.warning(f"SM{spectro}: No valid arm panes created")
-            else:
-                # Only show error notification if it's not a "data not found" error
-                if error and "could not be found" not in error:
-                    pn.state.notifications.error(
-                        f"Failed to create plots for SM{spectro}: {error}",
-                        duration=5000,
-                    )
-                else:
-                    logger.info(f"SM{spectro}: Skipped due to missing data")
+            if panel is not None:
+                spectrograph_panels[spectro] = panel
 
         if not spectrograph_panels:
             raise RuntimeError(
@@ -1113,19 +1001,14 @@ def plot_2d_callback(event=None):
                 "Check that the selected arm/spectrograph combinations have data available."
             )
 
-        # Create tabbed layout for multiple spectrographs
-        tab_items = []
-        for spectro in sorted(spectrograph_panels.keys()):
-            tab_items.append((f"SM{spectro}", spectrograph_panels[spectro]))
-
-        # Replace loading spinner with new tabs in one atomic operation
-        new_tabs = pn.Tabs(*tab_items)
         pane_2d.objects = [
             pn.Row(pn.pane.HTML("Display range:", align="center"), range_2d_sel),
-            new_tabs,
+            pn.Tabs(
+                *((f"SM{spectro}", panel) for spectro, panel in spectrograph_panels.items())
+            ),
         ]
 
-        tabs.active = 1  # Switch to 2D tab
+        tabs.active = 1
         status_text.object = f"**2D plot created for visit {visit}**"
         pn.state.notifications.success(
             f"2D plot created for {len(spectrograph_panels)} spectrograph(s)",
@@ -1135,7 +1018,7 @@ def plot_2d_callback(event=None):
         fiber_info = f"{len(fibers)} selected" if fibers else "none"
         log_md.object = f"""**2D plot created**
 - visit: {visit}
-- spectrographs: {', '.join([f'SM{s}' for s in sorted(spectros)])}
+- spectrographs: {', '.join([f'SM{s}' for s in spectros])}
 - fibers: {fiber_info}
 - detmap_overlay: {enable_detmap_overlay}, display range: {range_mode}
 """
@@ -1146,13 +1029,9 @@ def plot_2d_callback(event=None):
         logger.error(f"Failed to show 2D image: {e}")
         status_text.object = "**Error creating 2D plot**"
     finally:
-        # Hide loading spinner and re-enable buttons after processing
         hide_loading_spinner()
         toggle_buttons(disabled=False, include_load=True)
-
-        # Log execution time
-        elapsed_time = time.time() - start_time
-        logger.info(f"Show 2D Images completed in {elapsed_time:.2f} seconds")
+        logger.info(f"Show 2D Images completed in {time.time() - start_time:.2f} seconds")
 
 
 def describe_fibers(fiber_ids, limit=10):

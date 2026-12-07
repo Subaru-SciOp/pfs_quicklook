@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from joblib import Parallel, delayed
 from display_range import (
     DEFAULT_DISPLAY_RANGE,
+    DisplayStats,
     compute_display_stats,
     display_limits,
 )
@@ -42,7 +43,7 @@ logger.info("HoloViews: WebGL disabled for cross-browser compatibility (Firefox/
 
 # --- LSST/PFS imports ---
 try:
-    from lsst.daf.butler import Butler
+    from lsst.daf.butler import Butler, DatasetNotFoundError
     from pfs.datamodel import FiberStatus, TargetType
     from pfs.drp.stella import SpectrumSet
     from pfs.drp.stella.subtractSky1d import subtractSky1d
@@ -589,6 +590,38 @@ def _create_detectormap_overlay(
     return fiber_id_map, wavelength_map
 
 
+@dataclass(frozen=True, eq=False)
+class ArmImage:
+    """Sky-subtracted 2D image of one arm of one spectrograph
+
+    The overlay maps are either both arrays or both None.
+    """
+
+    spectrograph: int
+    arm: str
+    array: np.ndarray
+    stats: DisplayStats
+    fiber_id_map: np.ndarray | None = None
+    wavelength_map: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
+class MissingArm:
+    """An arm that the visit has no data for"""
+
+    spectrograph: int
+    arm: str
+
+
+@dataclass(frozen=True)
+class FailedArm:
+    """An arm whose 2D image could not be built"""
+
+    spectrograph: int
+    arm: str
+    error: str
+
+
 def _build_single_2d_array(
     datastore: str,
     base_collection: str,
@@ -599,9 +632,9 @@ def _build_single_2d_array(
     fiber_ids=None,
     pfsConfig_preloaded=None,
 ):
-    """Build raw numpy array for a single arm/spectrograph combination
+    """Build the 2D image of a single arm/spectrograph combination
 
-    Helper function for parallel processing. Returns only pickle-able objects
+    Helper function for parallel processing. The result is pickle-able
     (numpy arrays, not HoloViews objects).
 
     Parameters
@@ -627,14 +660,10 @@ def _build_single_2d_array(
 
     Returns
     -------
-    arm : str
-        Arm name
-    array : numpy.ndarray or None
-        Raw float32 2D array, or None on error
-    metadata_dict : dict
-        Metadata with width, height, display_stats (DisplayStats), maps
-    error_msg : str or None
-        Error message if failed, None on success
+    ArmImage, MissingArm or FailedArm
+        The image as a raw float32 array with its display statistics,
+        ``MissingArm`` if the Butler has no dataset for the arm, or
+        ``FailedArm`` with the error message.
     """
     try:
         # Create new Butler instance for each thread to avoid database connection sharing
@@ -691,80 +720,16 @@ def _build_single_2d_array(
             enable_overlay=enable_detmap_overlay,
         )
 
-        metadata = {
-            "title": f"{ARM_NAMES.get(arm, arm)} ({arm}{spectrograph})",
-            "width": width,
-            "height": height,
-            "spectrograph": spectrograph,
-            "display_stats": display_stats,
-            "fiber_id_map": fiber_id_map,  # Store fiber ID map for hover tooltips
-            "wavelength_map": wavelength_map,  # Store wavelength map for hover tooltips
-        }
-
-        return (arm, image_array, metadata, None)
-
-    except Exception as e:
-        error_msg = str(e)
-        # Use WARNING for missing data (expected for some configurations)
-        # Use ERROR for actual processing errors
-        if "could not be found" in error_msg.lower():
-            logger.warning(
-                f"Data not available for arm {arm}, SM{spectrograph}: {error_msg}"
-            )
-        else:
-            logger.error(
-                f"Failed to build 2D array for arm {arm}, SM{spectrograph}: {error_msg}"
-            )
-        return (arm, None, None, error_msg)
-
-
-def _run_arm_jobs(
-    datastore: str,
-    base_collection: str,
-    visit: int,
-    tasks: list[tuple[int, str]],
-    enable_detmap_overlay: bool,
-    fiber_ids,
-    n_jobs: int,
-    pfsConfig_preloaded=None,
-):
-    """Execute a list of (spectrograph, arm) jobs in parallel and group results.
-
-    Returns
-    -------
-    dict
-        Mapping of spectrograph -> list of (arm, array, metadata, error_msg)
-    """
-    if not tasks:
-        return {}
-
-    logger.info(
-        f"Building 2D arrays for {len(tasks)} task(s) with unified parallel processing (n_jobs={n_jobs})"
-    )
-
-    def _execute(task):
-        spectrograph, arm = task
-        arm_name, array, metadata, err = _build_single_2d_array(
-            datastore,
-            base_collection,
-            visit,
-            spectrograph,
-            arm,
-            enable_detmap_overlay,
-            fiber_ids,
-            pfsConfig_preloaded,
+        return ArmImage(
+            spectrograph, arm, image_array, display_stats, fiber_id_map, wavelength_map
         )
-        return spectrograph, arm_name, array, metadata, err
 
-    raw_results = Parallel(n_jobs=n_jobs, verbose=10)(
-        delayed(_execute)(task) for task in tasks
-    )
-
-    grouped: dict[int, list] = {}
-    for spectrograph, arm_name, array, metadata, err in raw_results:
-        grouped.setdefault(spectrograph, []).append((arm_name, array, metadata, err))
-
-    return grouped
+    except DatasetNotFoundError as e:
+        logger.warning(f"Data not available for arm {arm}, SM{spectrograph}: {e}")
+        return MissingArm(spectrograph, arm)
+    except Exception as e:
+        logger.error(f"Failed to build 2D array for arm {arm}, SM{spectrograph}: {e}")
+        return FailedArm(spectrograph, arm, str(e))
 
 
 def build_2d_arrays_multi_spectrograph(
@@ -778,31 +743,36 @@ def build_2d_arrays_multi_spectrograph(
     n_jobs: int = 16,
     pfsConfig_preloaded=None,
 ):
-    """Build arrays for every (spectrograph, arm) pair using a single Parallel call."""
+    """Build the 2D image of every (spectrograph, arm) pair with one Parallel call
+
+    Returns
+    -------
+    list of ArmImage, MissingArm or FailedArm
+        One result per pair, ordered by spectrograph and then as in ``arms``
+    """
 
     if not spectrographs:
         raise ValueError("At least one spectrograph must be specified")
     if not arms:
         raise ValueError("At least one arm must be specified")
 
-    tasks = [(spectro, arm) for spectro in spectrographs for arm in arms]
-    grouped = _run_arm_jobs(
-        datastore,
-        base_collection,
-        visit,
-        tasks,
-        enable_detmap_overlay,
-        fiber_ids,
-        n_jobs,
-        pfsConfig_preloaded,
+    logger.info(
+        f"Building 2D arrays for {len(spectrographs) * len(arms)} task(s) (n_jobs={n_jobs})"
     )
-
-    arm_order = {arm: idx for idx, arm in enumerate(arms)}
-    for spectro in spectrographs:
-        entries = grouped.setdefault(spectro, [])
-        entries.sort(key=lambda item: arm_order.get(item[0], float("inf")))
-
-    return grouped
+    return Parallel(n_jobs=n_jobs, verbose=10)(
+        delayed(_build_single_2d_array)(
+            datastore,
+            base_collection,
+            visit,
+            spectrograph,
+            arm,
+            enable_detmap_overlay,
+            fiber_ids,
+            pfsConfig_preloaded,
+        )
+        for spectrograph in spectrographs
+        for arm in arms
+    )
 
 
 def _color_mapper_hook(on_mapper, key, stats):
@@ -814,14 +784,12 @@ def _color_mapper_hook(on_mapper, key, stats):
     return hook
 
 
-def create_holoviews_from_arrays(
-    array_results, spectrograph, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None
-):
+def create_arm_view(arm_image, range_mode=DEFAULT_DISPLAY_RANGE, on_mapper=None):
     """
-    Create HoloViews images from numpy arrays.
+    Create the HoloViews view of one arm image.
     Must be called in main thread (HoloViews objects are not pickle-able).
 
-    Each element is a DynamicMap that resamples the full-resolution image to
+    The view is a DynamicMap that resamples the full-resolution image to
     the plot's window and frame size (``screen_resolution``), so the browser
     never receives more than about one pixel per screen pixel. ``on_mapper``
     therefore runs on every re-render, not once.
@@ -832,10 +800,8 @@ def create_holoviews_from_arrays(
 
     Parameters
     ----------
-    array_results : list
-        List of (arm, image_data, metadata, error_msg) tuples
-    spectrograph : int
-        Spectrograph number
+    arm_image : ArmImage
+        Image of one arm, from ``build_2d_arrays_multi_spectrograph``
     range_mode : str, optional
         Initial display range mode (see ``display_range.DISPLAY_RANGE_MODES``)
     on_mapper : callable, optional
@@ -844,129 +810,106 @@ def create_holoviews_from_arrays(
 
     Returns
     -------
-    list of tuples
-        List of (arm, hv.DynamicMap, error_msg) tuples
+    hv.DynamicMap
+        Screen-resolution view of the image
     """
-    logger.info(f"Creating HoloViews images for SM{spectrograph} in main thread")
+    arm, spectrograph = arm_image.arm, arm_image.spectrograph
+    height, width = arm_image.array.shape
 
-    # Create HoloViews objects in main thread (not pickle-able, can't be parallelized)
-    hv_results = []
-    for arm, image_data, metadata, error_msg in array_results:
-        if image_data is not None and metadata is not None and error_msg is None:
-            try:
-                height, width = metadata["height"], metadata["width"]
+    # Flip vertically so (0,0) is at lower-left corner (astronomical convention)
+    flipped_raw = np.flipud(arm_image.array).astype(np.float32, copy=False)
 
-                # Flip vertically so (0,0) is at lower-left corner (astronomical convention)
-                flipped_raw = np.flipud(image_data).astype(np.float32, copy=False)
+    fiber_id_map, wavelength_map = arm_image.fiber_id_map, arm_image.wavelength_map
+    detmap_enabled = fiber_id_map is not None
 
-                # Check if detector map overlay is enabled
-                fiber_id_map = metadata.get("fiber_id_map")
-                wavelength_map = metadata.get("wavelength_map")
-                detmap_enabled = fiber_id_map is not None and wavelength_map is not None
+    if detmap_enabled:
+        combined_data = np.stack(
+            [
+                flipped_raw,
+                np.flipud(fiber_id_map).astype(np.float32, copy=False),
+                np.flipud(wavelength_map).astype(np.float32, copy=False),
+            ],
+            axis=-1,
+        )
+        vdims_list = ["raw_value", "fiber_id", "wavelength"]
+    else:
+        combined_data = flipped_raw
+        vdims_list = ["raw_value"]
 
-                if detmap_enabled:
-                    combined_data = np.stack(
-                        [
-                            flipped_raw,
-                            np.flipud(fiber_id_map).astype(np.float32, copy=False),
-                            np.flipud(wavelength_map).astype(np.float32, copy=False),
-                        ],
-                        axis=-1,
-                    )
-                    vdims_list = ["raw_value", "fiber_id", "wavelength"]
-                else:
-                    combined_data = flipped_raw
-                    vdims_list = ["raw_value"]
+    # Set bounds: (left, bottom, right, top)
+    img = hv.Image(
+        combined_data,
+        bounds=(0, 0, width, height),
+        kdims=["x", "y"],
+        vdims=vdims_list,
+    )
 
-                # Set bounds: (left, bottom, right, top)
-                img = hv.Image(
-                    combined_data,
-                    bounds=(0, 0, width, height),
-                    kdims=["x", "y"],
-                    vdims=vdims_list,
-                )
+    lookup_vdims = ("fiber_id", "wavelength") if detmap_enabled else ()
+    view = screen_resolution(img, lookup_vdims)
+    BASE_SIZE = 512
+    aspect_ratio = width / height
+    plot_width, plot_height = (
+        (BASE_SIZE, int(BASE_SIZE / aspect_ratio))
+        if aspect_ratio >= 1.0
+        else (int(BASE_SIZE * aspect_ratio), BASE_SIZE)
+    )
+    logger.debug(
+        f"{arm}: aspect={aspect_ratio:.3f}, plot={plot_width}x{plot_height}"
+    )
 
-                lookup_vdims = ("fiber_id", "wavelength") if detmap_enabled else ()
-                view = screen_resolution(img, lookup_vdims)
-                BASE_SIZE = 512
-                aspect_ratio = width / height
-                plot_width, plot_height = (
-                    (BASE_SIZE, int(BASE_SIZE / aspect_ratio))
-                    if aspect_ratio >= 1.0
-                    else (int(BASE_SIZE * aspect_ratio), BASE_SIZE)
-                )
-                logger.debug(
-                    f"{arm}: aspect={aspect_ratio:.3f}, plot={plot_width}x{plot_height}"
-                )
+    # Configure hover tooltips based on whether detector map is enabled
+    if detmap_enabled:
+        hover_tooltips = [
+            ("X", "$x{0.0}"),
+            ("Y", "$y{0.0}"),
+            ("Raw Value", "@raw_value{0.2f}"),
+            ("Fiber ID", "@fiber_id{int}"),
+            ("Wavelength", "@wavelength{0.2f} nm"),
+        ]
+    else:
+        hover_tooltips = [
+            ("X", "$x{0.0}"),
+            ("Y", "$y{0.0}"),
+            ("Raw Value", "@raw_value{0.2f}"),
+        ]
 
-                # Configure hover tooltips based on whether detector map is enabled
-                if detmap_enabled:
-                    hover_tooltips = [
-                        ("X", "$x{0.0}"),
-                        ("Y", "$y{0.0}"),
-                        ("Raw Value", "@raw_value{0.2f}"),
-                        ("Fiber ID", "@fiber_id{int}"),
-                        ("Wavelength", "@wavelength{0.2f} nm"),
-                    ]
-                else:
-                    hover_tooltips = [
-                        ("X", "$x{0.0}"),
-                        ("Y", "$y{0.0}"),
-                        ("Raw Value", "@raw_value{0.2f}"),
-                    ]
+    stats = arm_image.stats
+    hooks = [refresh_on_doubletap] + (
+        [_color_mapper_hook(on_mapper, f"{arm}{spectrograph}", stats)]
+        if on_mapper is not None
+        else []
+    )
 
-                stats = metadata["display_stats"]
-                hooks = [refresh_on_doubletap] + (
-                    [_color_mapper_hook(on_mapper, f"{arm}{spectrograph}", stats)]
-                    if on_mapper is not None
-                    else []
-                )
-
-                view = view.opts(
-                    hv.opts.Image(
-                        cmap="cividis",
-                        clim=display_limits(stats, range_mode),
-                        colorbar=False,
-                        hooks=hooks,
-                        tools=[
-                            "box_zoom",
-                            "wheel_zoom",
-                            "pan",
-                            "undo",
-                            "redo",
-                            "reset",
-                            "save",
-                        ],
-                        active_tools=["box_zoom"],
-                        default_tools=[],  # Disable default tools to prevent duplicate tooltips
-                        hover_tooltips=hover_tooltips,
-                        frame_width=plot_width,
-                        frame_height=plot_height,
-                        data_aspect=1.0,  # 1:1 pixel aspect ratio
-                        title=metadata["title"],
-                        xlabel="X (pixels)",
-                        ylabel="Y (pixels)",
-                        toolbar="above",
-                        axiswise=True,  # Disable axis linking between plots
-                        framewise=True,  # Each frame is independent
-                    )
-                )
-
-                hv_results.append((arm, view, None))
-                logger.info(f"Created HoloViews image for arm {arm}, SM{spectrograph}")
-
-            except Exception as e:
-                error_msg = str(e)
-                logger.error(
-                    f"Failed to create HoloViews image for arm {arm}, SM{spectrograph}: {error_msg}"
-                )
-                hv_results.append((arm, None, error_msg))
-        else:
-            # Pass through the error from array generation
-            hv_results.append((arm, None, error_msg))
-
-    logger.info(f"HoloViews images created for spectrograph {spectrograph}")
-    return hv_results
+    view = view.opts(
+        hv.opts.Image(
+            cmap="cividis",
+            clim=display_limits(stats, range_mode),
+            colorbar=False,
+            hooks=hooks,
+            tools=[
+                "box_zoom",
+                "wheel_zoom",
+                "pan",
+                "undo",
+                "redo",
+                "reset",
+                "save",
+            ],
+            active_tools=["box_zoom"],
+            default_tools=[],  # Disable default tools to prevent duplicate tooltips
+            hover_tooltips=hover_tooltips,
+            frame_width=plot_width,
+            frame_height=plot_height,
+            data_aspect=1.0,  # 1:1 pixel aspect ratio
+            title=f"{ARM_NAMES.get(arm, arm)} ({arm}{spectrograph})",
+            xlabel="X (pixels)",
+            ylabel="Y (pixels)",
+            toolbar="above",
+            axiswise=True,  # Disable axis linking between plots
+            framewise=True,  # Each frame is independent
+        )
+    )
+    return view
 
 
 # --- Helper function for automatic y-axis range calculation ---
