@@ -42,6 +42,25 @@ def test_a_visit_is_dated_by_the_utc_date_its_exposure_started(tmp_path, registr
     assert discover_visits(str(tmp_path), BASE, "2026-11-19") == []
 
 
+def test_the_date_runs_from_midnight_to_the_next_midnight_utc(tmp_path, registry):
+    add_visit(tmp_path, "100001", "20261119T050000Z")
+    add_visit(tmp_path, "100002", "20261120T050000Z")
+    registry.observe(100001, "2026-11-19T00:00:00")
+    registry.observe(100002, "2026-11-20T00:00:00")
+
+    assert discover_visits(str(tmp_path), BASE, "2026-11-19") == [100001]
+    assert discover_visits(str(tmp_path), BASE, "2026-11-20") == [100002]
+
+
+@pytest.mark.parametrize("not_a_date", ["2026/11/19", "2026-11-19T12:00", "2026-11-1"])
+def test_a_value_that_is_not_a_date_is_an_error(tmp_path, registry, not_a_date):
+    add_visit(tmp_path, "100001", "20261119T050000Z")
+    registry.observe(100001, "2026-11-19T04:50:00")
+
+    with pytest.raises(ValueError):
+        discover_visits(str(tmp_path), BASE, not_a_date)
+
+
 def test_lists_only_visits_of_the_base_collection_that_the_registry_knows(
     tmp_path, registry
 ):

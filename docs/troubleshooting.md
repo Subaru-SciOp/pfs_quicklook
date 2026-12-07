@@ -425,14 +425,15 @@ This guide provides solutions to common issues you may encounter while using PFS
 **Normal behavior**:
 - Discovery and each refresh: usually under 1 second
 - Occasionally several seconds (6 seconds was measured once)
-- Discovery has no cache. Each refresh lists all visit directories of the base collection again, so its time grows with the number of visit directories
+- Discovery has no cache. Each refresh lists the visit directories of the base collection and asks the Butler registry database for the visits of the observation date
 
 **Solutions**:
 
-1. **Check the datastore file system**:
+1. **Check the datastore file system and the registry database**:
    - A slow file system makes discovery slow
    - Test how fast `ls` lists the base collection directory
-   - Contact administrator if the file system is slow
+   - A registry database that answers slowly, or not at all, also delays discovery. The dropdown shows "Loading visits..." until the database answers or the connection times out, which can take about two minutes
+   - Contact administrator if the file system or the database is slow
 
 2. **Reduce refresh frequency**:
    - Edit `PFS_VISIT_REFRESH_INTERVAL` in `.env`

@@ -4,9 +4,9 @@
 import os
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
-from astropy.time import Time, TimeDelta
+from astropy.time import Time
 import holoviews as hv
 import numpy as np
 import pandas as pd
@@ -198,6 +198,11 @@ def discover_visits(datastore: str, base_collection: str, obsdate_utc: str):
     obsdate_utc : str
         UTC date in "YYYY-MM-DD" format on which the exposures started
 
+    Raises
+    ------
+    ValueError
+        If obsdate_utc is not a date
+
     Returns
     -------
     list of int
@@ -220,12 +225,18 @@ def discover_visits(datastore: str, base_collection: str, obsdate_utc: str):
     # A visit belongs to the UTC date on which its exposure started. OVERLAPS
     # also returns exposures that started the day before. visit.day_obs is the
     # TAI date of the start, one day late in the last 37 s of a UTC day.
-    start = Time(obsdate_utc, scale="utc")
-    day = Timespan(start, start + TimeDelta(1, format="jd"))
+    first = date.fromisoformat(obsdate_utc)
+    day = Timespan(
+        Time(first.isoformat(), scale="utc"),
+        Time((first + timedelta(days=1)).isoformat(), scale="utc"),
+    )
     # A live Butler holds a registry connection until it is closed (#116).
     with Butler(datastore, writeable=False) as butler:
         records = butler.registry.queryDimensionRecords(
-            "visit", where="visit.timespan OVERLAPS day", bind={"day": day}
+            "visit",
+            instrument="PFS",
+            where="visit.timespan OVERLAPS day",
+            bind={"day": day},
         )
         observed = {
             record.id for record in records if day.contains(record.timespan.begin)
