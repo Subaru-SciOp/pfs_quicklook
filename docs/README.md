@@ -68,7 +68,7 @@ All screenshots referenced in the documentation are located in [`img/`](img/) di
 
 - [`screenshot_loadvisit.png`](img/screenshot_loadvisit.png) - Target Info tab after Load Visit
 - [`screenshot_2dimage.png`](img/screenshot_2dimage.png) - 2D spectral images with fiber marks
-- [`screenshot_pfsmerged.png`](img/screenshot_pfsmerged.png) - 1D gallery view
+- [`screenshot_pfsmerged.png`](img/screenshot_pfsmerged.png) - 1D gallery view with fiber marks
 - [`screenshot_1dspec.png`](img/screenshot_1dspec.png) - Individual 1D spectra
 
 ## Additional Resources
