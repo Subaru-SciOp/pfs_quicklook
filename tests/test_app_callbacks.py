@@ -1,4 +1,5 @@
 import pickle
+import re
 import runpy
 import threading
 import time
@@ -15,6 +16,7 @@ pytest.importorskip("lsst.daf.butler")
 import holoviews as hv
 import panel as pn
 from bokeh.document import Document
+from bokeh.util.paths import bokehjs_path
 from panel.io.state import set_curdoc
 from panel.theme.fast import FastDefaultTheme
 
@@ -316,6 +318,17 @@ def test_1d_spectra_plots_the_fibers_that_have_a_spectrum(app):
     )
 
 
+def test_1d_spectra_hide_the_tooltip_while_dragging(app):
+    load(app, VISIT)
+    select_fibers(app, [2, 3])
+    app.ns["plot_1d_callback"]()
+
+    app.ns["bin_1d_sel"].value = 2
+
+    figure = app.ns["pane_1d"].objects[-1].object
+    assert hides_the_tooltip_while_dragging(figure)
+
+
 def test_1d_spectra_reads_only_pfsmerged_from_the_butler(app, butlers):
     load(app, VISIT)
     select_fibers(app, [2])
@@ -351,12 +364,84 @@ def test_the_1d_image_tooltip_has_no_arrow_on_the_pointer(app):
     assert hover_arrows(app.ns["pane_1d_image"]) == [False]
 
 
+def rerendered_figures(panel):
+    """Render each HoloViews plot of a panel, zoom it, and return its figure."""
+    figures = []
+    for pane in panel.select(pn.pane.HoloViews):
+        plot = hv.renderer("bokeh").get_plot(pane.object)
+        (ranges,) = [s for s in plot.streams if isinstance(s, hv.streams.RangeXY)]
+        ranges.event(x_range=(1, 5), y_range=(1, 5))
+        figures.append(plot.state)
+    return figures
+
+
+def hides_the_tooltip_while_dragging(figure):
+    """Tell whether the page hides the hover tooltip during a drag on a figure.
+
+    The figure must have one callback at the start and one at the end of a
+    drag, both naming one class of <body>, and the page CSS must hide the
+    hover tooltip under that class.
+    """
+    starts = figure.js_event_callbacks.get("panstart", [])
+    ends = figure.js_event_callbacks.get("panend", [])
+    if len(starts) != 1 or len(ends) != 1:
+        return False
+    found = [
+        re.findall(r'document\.body\.classList\.\w+\("([\w-]+)"', cb.code)
+        for cb in starts + ends
+    ]
+    if not all(found) or len({name for names in found for name in names}) != 1:
+        return False
+    rule = (
+        rf"body\.{found[0][0]} \.bk-Tooltip\.bk-non-interactive"
+        r" \{\s*visibility: hidden;"
+    )
+    return any(re.search(rule, css) for css in pn.config.raw_css)
+
+
+def test_the_1d_image_hides_its_tooltip_while_dragging(app):
+    load(app, VISIT)
+
+    app.ns["plot_1d_image_callback"]()
+
+    figures = rerendered_figures(app.ns["pane_1d_image"])
+    assert len(figures) == 1
+    assert all(hides_the_tooltip_while_dragging(figure) for figure in figures)
+
+
 def test_the_page_moves_the_arrowless_tooltips_away_from_the_pointer(app):
     (rule,) = [css for css in pn.config.raw_css if ".bk-Tooltip" in css]
 
     assert ":not(.bk-show-arrow)" in rule
     assert "--tooltip-arrow-width: 32px" in rule
     assert "--tooltip-arrow-height: 32px" in rule
+
+
+def test_only_the_plot_canvas_loses_the_press_gesture(app):
+    callbacks = app.doc.callbacks.js_event_callbacks["document_ready"]
+
+    (patch,) = [cb.code for cb in callbacks if "core/ui_gestures" in cb.code]
+    assert "press_threshold" not in patch
+    assert "_start_timeout" in patch
+    assert "must_be_target" in patch
+
+
+def test_bokehjs_has_the_names_of_the_press_gesture_patch():
+    bundle = (bokehjs_path() / "js" / "bokeh.js").read_text()
+    module = re.search(
+        r"^/\* core/ui_gestures\.js \*/ .*?^\},$", bundle, re.MULTILINE | re.DOTALL
+    )
+    assert module, "bokeh.js has no module core/ui_gestures"
+
+    assert "exports.UIGestures = UIGestures;" in module[0]
+    assert "this.must_be_target = " in module[0]
+    start_timeout = re.search(
+        r"^ +_start_timeout\(\) \{$(.*?)^ +\}$", module[0], re.MULTILINE | re.DOTALL
+    )
+    assert start_timeout, "UIGestures has no method _start_timeout"
+    assert "this._pointer_timeout()" in start_timeout[1]
+    # The patch tells the plot canvas from the toolbar buttons by this flag.
+    assert bundle.count("must_be_target: true") == 1
 
 
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
@@ -743,6 +828,14 @@ def test_2d_image_tooltips_have_no_arrow_on_the_pointer(app, monkeypatch):
     show_2d(app, monkeypatch, {1: {"b": None, "r": None, "n": MISSING, "m": MISSING}})
 
     assert hover_arrows(app.ns["pane_2d"]) == [False, False]
+
+
+def test_2d_images_hide_their_tooltips_while_dragging(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": None, "n": MISSING, "m": MISSING}})
+
+    figures = rerendered_figures(app.ns["pane_2d"])
+    assert len(figures) == 2
+    assert all(hides_the_tooltip_while_dragging(figure) for figure in figures)
 
 
 def test_2d_images_order_the_tabs_by_spectrograph_number(app, monkeypatch):

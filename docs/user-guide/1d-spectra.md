@@ -116,6 +116,7 @@ The toolbar has these tools: pan, box zoom, wheel zoom, undo, redo, reset, save,
 - Displays: wavelength, Fiber Index, Fiber ID, and flux value
 - Helps identify specific features
 - The tooltip appears a short distance beside the pointer, so it does not cover the feature that you point at
+- The tooltip is hidden while you drag, so it does not cover the box-zoom rectangle
 
 **Reset**:
 
@@ -281,6 +282,7 @@ The 1D Spectra plot shows:
   - OB Code
   - Wavelength
   - Flux value
+- The tooltip is hidden while you drag, so it does not cover the box-zoom rectangle
 
 **Legend Interaction** (Important!):
 
