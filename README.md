@@ -2,7 +2,7 @@
 
 [![Python Version](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![Panel](https://img.shields.io/badge/Panel-1.8+-0091DA.svg)](https://panel.holoviz.org/)
+[![Panel](https://img.shields.io/badge/Panel-1.11.2+-0091DA.svg)](https://panel.holoviz.org/)
 [![HoloViews](https://img.shields.io/badge/HoloViews-1.18+-A61C3C.svg)](https://holoviews.org/)
 [![GitHub issues](https://img.shields.io/github/issues/Subaru-SciOp/pfs_quicklook.svg)](https://github.com/Subaru-SciOp/pfs_quicklook/issues)
 [![GitHub last commit](https://img.shields.io/github/last-commit/Subaru-SciOp/pfs_quicklook.svg)](https://github.com/Subaru-SciOp/pfs_quicklook/commits/main)
@@ -21,7 +21,7 @@ This app replaces the previous Jupyter notebook-based quicklook tool ([check_qui
 - **Interactive 2D/1D spectral visualization** with zoom, pan, and hover tools
 - **Multi-user support** with per-session state isolation
 - **Automatic visit discovery** with configurable auto-refresh
-- **Performance optimizations** (parallel processing, intelligent caching)
+- **Parallel processing** of the 2D images, up to 16 arms at once
 - **Dual deployment modes** (development/production)
 
 ## Prerequisites
@@ -77,23 +77,12 @@ Installation, configuration, and maintenance:
 
 Technical details and architecture:
 
-- **[CLAUDE.md](CLAUDE.md)** - Comprehensive technical documentation
-  - Architecture and code organization
-  - Performance optimization details
-  - Development roadmap
+- **[CLAUDE.md](CLAUDE.md)** - Notes for developers: constraints, conventions, and how to run the tests
+- **[Roadmap](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133)** - Open items and ideas, tracked in GitHub issue #133
 
 ## TODO
 
-### High Priority
-
-- DetectorMap overlay for fiber trace visualization
-- Multi-visit stacking for improved S/N
-
-### Medium Priority
-
-- Export functionality (PNG, HTML, FITS)
-- Additional visualization options (colormap selection, custom scaling)
-- Advanced spectral analysis tools (line identification, measurements)
+Open items, such as multi-visit stacking, export, and more display options, are listed in [issue #133](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133).
 
 ## Contact & Support
 
