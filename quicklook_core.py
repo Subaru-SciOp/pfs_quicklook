@@ -687,7 +687,6 @@ def _build_single_2d_array(
     visit: int,
     spectrograph: int,
     arm: str,
-    subtract_sky: bool = True,
     enable_detmap_overlay: bool = False,
     fiber_ids=None,
     pfsConfig_preloaded=None,
@@ -709,8 +708,6 @@ def _build_single_2d_array(
         Spectrograph number (1-4)
     arm : str
         Arm name ('b', 'r', 'n', or 'm')
-    subtract_sky : bool, optional
-        Whether to subtract sky background. Default is True.
     enable_detmap_overlay : bool, optional
         Whether to enable detector map overlay (fiber ID and wavelength mapping). Default is False.
     fiber_ids : list of int, optional
@@ -752,12 +749,9 @@ def _build_single_2d_array(
         det_map = b.get("detectorMap", data_id)
 
         pfs_arm = b.get("pfsArm", data_id)
-        # Sky subtraction
-        if subtract_sky:
-            sky1d = b.get("sky1d", data_id)
-            subtractSky1d(pfs_arm, pfs_config, sky1d)
-            _flux = pfs_arm.flux
-            pfs_arm.flux = pfs_arm.sky
+        sky1d = b.get("sky1d", data_id)
+        subtractSky1d(pfs_arm, pfs_config, sky1d)
+        pfs_arm.flux = pfs_arm.sky
 
         spectra = SpectrumSet.fromPfsArm(pfs_arm)
         profiles = b.get("fiberProfiles", data_id)
@@ -766,9 +760,6 @@ def _build_single_2d_array(
 
         del spectra
 
-        if subtract_sky:
-            pfs_arm.flux = _flux
-            del _flux
         exp.image -= image
 
         # Get numpy array with compact dtype
@@ -824,7 +815,6 @@ def _run_arm_jobs(
     base_collection: str,
     visit: int,
     tasks: list[tuple[int, str]],
-    subtract_sky: bool,
     enable_detmap_overlay: bool,
     fiber_ids,
     n_jobs: int,
@@ -852,7 +842,6 @@ def _run_arm_jobs(
             visit,
             spectrograph,
             arm,
-            subtract_sky,
             enable_detmap_overlay,
             fiber_ids,
             pfsConfig_preloaded,
@@ -876,7 +865,6 @@ def build_2d_arrays_multi_spectrograph(
     visit: int,
     spectrographs: list[int],
     arms: list[str],
-    subtract_sky: bool = True,
     enable_detmap_overlay: bool = False,
     fiber_ids=None,
     n_jobs: int = 16,
@@ -895,7 +883,6 @@ def build_2d_arrays_multi_spectrograph(
         base_collection,
         visit,
         tasks,
-        subtract_sky,
         enable_detmap_overlay,
         fiber_ids,
         n_jobs,

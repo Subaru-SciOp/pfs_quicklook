@@ -255,7 +255,6 @@ btn_clear_selection = pn.widgets.Button(
     sizing_mode="stretch_width",
 )
 
-subtract_sky_chk = pn.widgets.Checkbox(label="Sky subtraction", value=True)
 detmap_overlay_switch = pn.widgets.Switch(
     label="Detector Map Overlay",
     value=True,
@@ -998,7 +997,6 @@ def plot_2d_callback(event=None):
     all_arms = ["b", "r", "n", "m"]
     fibers = fibers_mc.value if fibers_mc.value else None
 
-    subtract_sky = subtract_sky_chk.value
     enable_detmap_overlay = detmap_overlay_switch.value
     range_mode = range_2d_sel.value
 
@@ -1028,7 +1026,6 @@ def plot_2d_callback(event=None):
                 visit=visit,
                 spectrographs=spectros,
                 arms=all_arms,
-                subtract_sky=subtract_sky,
                 enable_detmap_overlay=enable_detmap_overlay,
                 fiber_ids=fibers if enable_detmap_overlay else None,
                 n_jobs=16,
@@ -1210,7 +1207,7 @@ def plot_2d_callback(event=None):
 - visit: {visit}
 - spectrographs: {', '.join([f'SM{s}' for s in sorted(spectros)])}
 - fibers: {fiber_info}
-- subtract_sky: {subtract_sky}, detmap_overlay: {enable_detmap_overlay}, display range: {range_mode}
+- detmap_overlay: {enable_detmap_overlay}, display range: {range_mode}
 """
     except Exception as e:
         error_pane = pn.pane.Markdown(f"**Error:** {e}")

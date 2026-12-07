@@ -85,25 +85,16 @@ def _version_from_git(root: Path) -> Optional[str]:
 
     Notes
     -----
-    - On tagged commit: returns "v1.0.0"
-    - After tagged commit: returns "v1.0.0-5-gabc123" (5 commits after v1.0.0)
+    - On a tagged commit: returns "v1.0.0"
+    - After a tagged commit: returns "v1.0.0-5-gabc123" (5 commits after v1.0.0)
     - No tags: returns "v0.0.0-gabc123" (commit hash only)
-    - Dirty working tree: appends "-dirty"
+    - Uncommitted changes: appends "-dirty" in every case
     """
-    # Check if we're exactly on a tag
-    exact = _run(
-        ["git", "describe", "--tags", "--exact-match", "--match", "v*"],
-        cwd=root,
-    )
-    if exact:  # e.g., v1.2.3
-        return exact
-
-    # Not on a tag: get detailed description
     desc = _run(
-        ["git", "describe", "--tags", "--match", "v*", "--always", "--dirty", "--long"],
+        ["git", "describe", "--tags", "--match", "v*", "--always", "--dirty"],
         cwd=root,
     )
-    if desc:  # e.g., v1.2.3-5-gabc123 or abc123 (no tags)
+    if desc:  # e.g., v1.2.3, v1.2.3-5-gabc123 or abc123 (no tags)
         return desc if desc.startswith("v") else f"v0.0.0-g{desc}"
 
     return None

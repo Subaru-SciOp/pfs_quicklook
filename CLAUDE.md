@@ -78,7 +78,6 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
    - **Reset** button: Clears all data and selections
 
 6. **Options** (Currently commented out)
-   - Sky subtraction (checkbox, default: True)
    - DetectorMap overlay (switch, default: True)
    - Widgets exist but are hidden from UI
 
@@ -149,7 +148,7 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
    - **Show 2D Images** (`plot_2d_callback`):
      - No fiber selection required (displays full detector image)
      - Retrieves: pfsConfig, calexp, detectorMap, pfsArm, sky1d, fiberProfiles
-     - Applies sky subtraction (if enabled)
+     - Applies sky subtraction
      - Displays in 2D tab (auto-switches)
    - **Show 1D Spectra** (`plot_1d_callback`):
      - Requires fiber selection
@@ -248,7 +247,6 @@ This is a web application for visualizing 2D and 1D spectral data from the PFS (
 
    - Options widgets exist but are commented out in layout
    - Widgets still functional via default values:
-     - Sky subtraction: True
      - DetectorMap overlay: False
    - Can be uncommented to expose in UI
 
@@ -323,7 +321,7 @@ pfs_quicklook/
   - `fiber_to_obcode`: dict mapping fiber IDs to OB codes
 - Returns: `(pfsConfig, obcode_to_fibers, fiber_to_obcode)`
 
-**`build_2d_arrays_multi_spectrograph(datastore, base_collection, visit, spectrographs, arms, subtract_sky, enable_detmap_overlay, fiber_ids, n_jobs, pfsConfig_preloaded)`**:
+**`build_2d_arrays_multi_spectrograph(datastore, base_collection, visit, spectrographs, arms, enable_detmap_overlay, fiber_ids, n_jobs, pfsConfig_preloaded)`**:
 
 - Builds raw 2D images for every (spectrograph, arm) pair with one joblib Parallel call
 - Each worker also computes `metadata["display_stats"]` (`DisplayStats`) from the raw array
@@ -1157,7 +1155,7 @@ def _cleanup_session(session_context):
 2. **Options Panel Restoration**
 
    - Uncomment options section in sidebar
-   - Make sky subtraction and overlay options visible
+   - Make the overlay option visible
    - Consider adding more display options:
      - Colormap selection
      - Stretch parameters (Q value, etc.)
