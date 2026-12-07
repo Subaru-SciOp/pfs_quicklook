@@ -1,8 +1,9 @@
-"""Trace marks of the selected fibers on the 2D images.
+"""Marks of the selected fibers on the 2D images and on the 1D Image.
 
-Depends only on numpy so it can be imported without the LSST stack. The traces
-are thinned in the worker, so the pickle that crosses the process boundary and
-the data sent to the browser stay small.
+Depends only on numpy so it can be imported without the LSST stack. On the 2D
+images each fiber gets two lines beside its trace. The traces are thinned in
+the worker, so the pickle that crosses the process boundary and the data sent
+to the browser stay small. On the 1D Image each fiber gets a tick at its row.
 """
 
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ import numpy as np
 TRACE_ROW_STEP = 64  # keep every 64th detector row
 MARK_OFFSET = 3.0  # pixels on each side of the trace centre
 MAX_MARKED_FIBERS = 100  # above this many selected fibers, no marks are drawn
+MAX_LABELLED_FIBERS = 20  # above this many marked rows, the 1D Image ticks have no label
 
 
 @dataclass(frozen=True, eq=False)
@@ -92,3 +94,27 @@ def mark_lines(traces, fiber_ids):
             xs.append(x_center + (0.5 + side))
             ys.append(y)
     return {"xs": xs, "ys": ys}
+
+
+def row_marks(row_fiber_ids, fiber_ids, max_labels=MAX_LABELLED_FIBERS):
+    """Find the rows of fibers in the 1D Image, and the label of each mark
+
+    Parameters
+    ----------
+    row_fiber_ids : array_like of int
+        Fiber ID of each row of the image. Row i is centred at y = i.
+    fiber_ids : iterable of int
+        Selected fibers. Fibers that the image does not hold are skipped.
+    max_labels : int, optional
+        Above this many marked rows the labels would overlap, so every label
+        is empty.
+
+    Returns
+    -------
+    dict
+        ``{row index: label}``, in row order. The label is the Fiber ID.
+    """
+    row_fiber_ids = np.asarray(row_fiber_ids)
+    rows = np.flatnonzero(np.isin(row_fiber_ids, list(fiber_ids)))
+    labelled = len(rows) <= max_labels
+    return {int(row): str(int(row_fiber_ids[row])) if labelled else "" for row in rows}

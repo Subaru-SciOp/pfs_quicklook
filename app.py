@@ -298,6 +298,7 @@ range_2d_sel = pn.widgets.RadioButtonGroup(
 )
 MARKS_NOTE_STYLE = {"color": "#666", "font-size": "0.9em"}
 marks_note = pn.pane.HTML("", align="center", styles=MARKS_NOTE_STYLE)
+marks_note_1d_image = pn.pane.HTML("", align="center", styles=MARKS_NOTE_STYLE)
 range_1d_image_sel = pn.widgets.RadioButtonGroup(
     label="Display range",
     options=DISPLAY_RANGE_MODES,
@@ -417,20 +418,20 @@ def make_mapper_registrar(group):
 
 
 def marked_fibers():
-    """Return the fibers whose traces are marked on the 2D images
+    """Return the fibers that the 2D images and the 1D Image mark
 
     Returns
     -------
     list of int
         The selected fibers, or none if more than ``MAX_MARKED_FIBERS`` are
-        selected. Then the lines would cover the images.
+        selected. Then the marks would cover the images.
     """
     fibers = fibers_mc.value
     return list(fibers) if len(fibers) <= MAX_MARKED_FIBERS else []
 
 
 def update_marks_note():
-    """Say in the header of the 2D tab that the fiber marks are off, if they are."""
+    """Say in the header of the 2D and 1D Image tabs that the marks are off, if so."""
     n_selected = len(fibers_mc.value)
     note = (
         f"Fiber marks are off: {n_selected} fibers selected "
@@ -439,6 +440,7 @@ def update_marks_note():
         else ""
     )
     marks_note.object = note
+    marks_note_1d_image.object = note
 
 
 def make_marks_registrar(group):
@@ -451,7 +453,7 @@ def make_marks_registrar(group):
     Parameters
     ----------
     group : str
-        Registry of the images, ``"2d"`` here
+        ``"2d"`` or ``"1d_image"``
     """
     registry = get_session_state()["fiber_marks"][group]
 
@@ -476,7 +478,7 @@ def schedule_fiber_marks_update(event=None):
     def redraw():
         fibers = marked_fibers()
         update_marks_note()
-        # Copies: Show 2D Images, Load Visit and Reset
+        # Copies: Show 2D Images, Show 1D Spectra Image, Load Visit and Reset
         # clear the registries from another thread, without the document lock.
         for registry in list(registries.values()):
             for draw in list(registry.values()):
@@ -1261,19 +1263,24 @@ def plot_1d_image_callback(event=None):
 
         # Build 1D spectra as 2D image
         clear_color_mappers("1d_image")
+        clear_fiber_marks("1d_image")
         hv_img = build_1d_spectra_as_image(
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
             range_mode=range_mode,
             on_mapper=make_mapper_registrar("1d_image"),
+            on_marks=make_marks_registrar("1d_image"),
         )
+        update_marks_note()
 
         # Replace spinner with image in one atomic operation
         hv_pane = pn.pane.HoloViews(hv_img, backend="bokeh")
         pane_1d_image.objects = [
             pn.Row(
-                pn.pane.HTML("Display range:", align="center"), range_1d_image_sel
+                pn.pane.HTML("Display range:", align="center"),
+                range_1d_image_sel,
+                marks_note_1d_image,
             ),
             hv_pane,
         ]

@@ -2,7 +2,14 @@ import pickle
 
 import numpy as np
 
-from fiber_marks import MARK_OFFSET, FiberTraces, mark_lines, thin_traces
+from fiber_marks import (
+    MARK_OFFSET,
+    MAX_LABELLED_FIBERS,
+    FiberTraces,
+    mark_lines,
+    row_marks,
+    thin_traces,
+)
 
 
 def make_traces(n_rows=200, fiber_ids=(10, 11, 12), step=64):
@@ -88,3 +95,40 @@ def test_traces_survive_the_trip_between_processes():
     assert isinstance(copy, FiberTraces)
     assert copy.rows.tolist() == traces.rows.tolist()
     np.testing.assert_array_equal(copy.x_centers, traces.x_centers)
+
+
+def test_row_marks_finds_the_rows_of_the_selected_fibers_in_row_order():
+    assert row_marks([30, 10, 20, 40], [40, 10]) == {1: "10", 3: "40"}
+
+
+def test_row_marks_skips_a_fiber_that_the_image_does_not_hold():
+    assert row_marks([10, 20], [20, 99]) == {1: "20"}
+    assert row_marks([10, 20], [99]) == {}
+
+
+def test_a_mark_is_labelled_with_the_fiber_id_not_the_row():
+    marks = row_marks(np.arange(1000, 1010), [1007])
+
+    assert marks == {7: "1007"}
+
+
+def test_marks_up_to_the_limit_are_labelled():
+    fibers = list(range(MAX_LABELLED_FIBERS))
+
+    marks = row_marks(np.arange(100), fibers)
+
+    assert len(marks) == MAX_LABELLED_FIBERS
+    assert marks[5] == "5"
+
+
+def test_marks_above_the_limit_have_empty_labels():
+    fibers = list(range(MAX_LABELLED_FIBERS + 1))
+
+    marks = row_marks(np.arange(100), fibers)
+
+    assert list(marks) == fibers
+    assert set(marks.values()) == {""}
+
+
+def test_the_label_limit_is_twenty_marks():
+    assert MAX_LABELLED_FIBERS == 20
