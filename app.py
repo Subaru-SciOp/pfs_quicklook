@@ -921,6 +921,7 @@ def plot_2d_callback(event=None):
             ),
         ]
 
+        tabs.active = 1
         status_text.object = f"**2D plot created for visit {visit}**"
         pn.state.notifications.success(
             f"2D plot created for {len(spectrograph_panels)} spectrograph(s)",

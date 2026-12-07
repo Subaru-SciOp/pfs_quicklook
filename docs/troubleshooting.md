@@ -28,11 +28,11 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 ## Launch Issues
 
-### "Hostname mismatch" Error
+### "Hostname mismatch" Message
 
-**Symptom**: Launch script fails with message about hostname mismatch
+**Symptom**: The launch script prints `Hostname mismatch: ...` and `Skipping application launch.`, then exits with status 0. No server starts.
 
-**Cause**: The `PFS_APP_HOSTNAME` in `.env` doesn't match the actual server hostname
+**Cause**: The `PFS_APP_HOSTNAME` in `.env` doesn't match the output of `hostname -f`. The `localhost` in `.env.example` does not match it.
 
 **Solutions**:
 
@@ -130,7 +130,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 ### No Visits Found
 
-**Symptom**: Visit dropdown is empty
+**Symptom**: Visit dropdown is empty and shows "No visits found", with the toast "No visits found for the specified date"
 
 **Possible Causes & Solutions**:
 
@@ -143,11 +143,13 @@ This guide provides solutions to common issues you may encounter while using PFS
 - Verify `PFS_BASE_COLLECTION` in `.env`
 - Contact PFS obsproc team for correct collection name
 - Collection format typically: `u/obsproc/<semester>/<date>` (e.g., `u/obsproc/s25a/20250520b`)
+- The application lists the six-digit visit directories in `$PFS_DATASTORE/$PFS_BASE_COLLECTION`. If that directory does not exist, the list is empty and no error is shown
 
 **3. No data for specified date**:
 - Verify with data reduction team that data exists
 - Check datastore directory for expected collections
 - Try different observation date
+- The application dates a visit by its newest run directory (`YYYYMMDDThhmmssZ`). A visit that was reprocessed on a later UTC date is listed under that later date, and it leaves the list at the next refresh
 
 **4. Datastore access issues**:
 - Verify `PFS_DATASTORE` path in `.env` is correct
@@ -158,9 +160,10 @@ This guide provides solutions to common issues you may encounter while using PFS
 - Contact administrator if permissions denied
 
 **5. Initial discovery in progress**:
-- First discovery can take 10-20 seconds
-- Wait for completion (watch for toast notification)
-- If no visits appear after 30 seconds, check Log tab for errors
+- While discovery runs, the dropdown shows "Loading visits..."
+- When it ends, a toast says "Found N visits", or "No visits found for the specified date" when the list is empty
+- If the dropdown shows "Error loading visits", the error toast "Failed to discover visits: ..." gives the reason. Reload the page to try again
+- If a later refresh fails, the dropdown keeps the visits it had and an error toast appears
 
 ---
 
@@ -170,7 +173,7 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 **Solutions**:
 
-1. **Verify visit selected**: Ensure a visit is selected in dropdown
+1. **Verify visit selected**: Ensure a visit is selected in dropdown. Without one, the toast "Select at least one visit." appears
 
 2. **Check browser console** for errors:
    - Press F12 to open developer tools
@@ -195,29 +198,22 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 **Expected times**:
 - Visit data loading: 1-3 seconds
-- Visit discovery: 10-20 seconds (first time)
+- Visit discovery: usually under 1 second
 - 2D image creation: 30-60 seconds for all selected spectrographs
 - 1D spectra: 2-5 seconds
 
 **Solutions**:
 
-1. **Be patient on first load**:
-   - First load after application restart may be slower
-   - Subsequent loads benefit from caching
-
-2. **Check network latency**:
+1. **Check network latency**:
    - Verify good network connection to server
    - VPN connections may be slower
    - Contact administrator if consistently slow
 
-3. **Verify server not overloaded**:
+2. **Verify server not overloaded**:
    - Contact administrator to check server resources
    - Multiple concurrent users may slow performance
 
-4. **For visit discovery**:
-   - Initial discovery is slower (no cache)
-   - Subsequent auto-refreshes are much faster (cached visits)
-   - Date filtering improves performance
+3. **For visit discovery**: See [Slow Visit Discovery](#slow-visit-discovery)
 
 ---
 
@@ -260,18 +256,21 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 ### 2D Images Don't Appear
 
-**Symptom**: Blank or empty 2D Images tab after clicking "Plot 2D"
+**Symptom**: Blank or empty 2D Images tab after clicking "Show 2D Images (Optional, Slow)"
 
 **Solutions**:
 
-1. **Check Log tab** for error messages:
-   - Click on Log tab in main panel
-   - Look for error messages or stack traces
+1. **Read the error message**:
+   - A failure shows an error toast ("Failed to show 2D image: ..."), and the 2D Images tab shows the same error after "Error:"
+   - The status display in the sidebar says "Error creating 2D plot"
+   - An arm that failed is named in a note below the images ("Error loading <arm>: ...")
+   - The Log tab does not show errors
    - Note specific errors for support
 
 2. **Verify data loaded**:
    - Check status display shows "Loaded visit XXXXX"
    - Ensure you clicked "Load Visit" before "Show 2D Images"
+   - If the button stays disabled after Load Visit, pfsMerged does not exist yet for the visit. Load Visit then shows the toast "Visit XXXXX found, but data reduction may still be in progress." Click **Load Visit** again later
 
 3. **Check for missing data products**:
    - Some visits may have incomplete data
@@ -287,13 +286,14 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 ### 1D Spectra Don't Appear
 
-**Symptom**: Empty or blank 1D Spectra tab after clicking "Plot 1D"
+**Symptom**: Empty or blank 1D Spectra tab after clicking "Show 1D Spectra"
 
 **Solutions**:
 
 1. **Verify fiber selection**:
-   - Ensure at least one fiber selected (OB Code or Fiber ID)
+   - Ensure at least one fiber selected (OB Code or Fiber ID). Without one, the toast "Select at least one fiber ID." appears
    - Check that selections appear in dropdowns
+   - A fiber without a spectrum in pfsMerged, such as an engineering fiber, is not plotted. A warning toast names it. If no selected fiber has a spectrum, an error toast appears
    - Try selecting different fibers
 
 2. **Check legend visibility**:
@@ -302,8 +302,8 @@ This guide provides solutions to common issues you may encounter while using PFS
    - Look for muted (grayed-out) entries
 
 3. **Check for error messages**:
-   - Look in Log tab for errors
-   - Check browser console (F12 → Console)
+   - Read the error toast ("Failed to show 1D spectra: ..."). The same text appears in the 1D Spectra tab
+   - Check browser console (F12, then the Console tab)
    - Report specific errors to support
 
 4. **Verify data exists**:
@@ -320,11 +320,11 @@ This guide provides solutions to common issues you may encounter while using PFS
 **This is usually normal**:
 - Not all arms may be available for every visit
 - Data reduction may skip certain arms
-- Check informational note below plots for details
+- Check informational note below plots for details. A missing arm is listed as "Note: <arm> arm(s) not available for this visit", and an arm that failed as "Error loading <arm>: ..."
 
 **When to investigate**:
 - If arms expected to be available are missing
-- If all arms missing for a spectrograph
+- If a selected spectrograph has no tab. The application does not yet report a spectrograph whose arms all failed (issue #130)
 - If systematic pattern across visits
 
 **Actions**:
@@ -342,7 +342,6 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 1. **Try different browser**:
    - Test in Chrome, Firefox, or Safari
-   - WebGL compatibility varies by browser
    - Report which browsers work/don't work
 
 2. **Check browser zoom**:
@@ -368,8 +367,8 @@ This guide provides solutions to common issues you may encounter while using PFS
 
 1. **Enable hover tool**:
    - Check Bokeh toolbar on plot
-   - Click hover tool icon to activate
-   - Ensure hover tool is not disabled
+   - The hover tool is on by default. Clicking its icon turns it off and on
+   - Ensure the hover tool icon is highlighted
 
 2. **Move mouse slowly**:
    - Tooltips may not appear with rapid movement
@@ -422,25 +421,16 @@ This guide provides solutions to common issues you may encounter while using PFS
 **Normal behavior**:
 - Discovery and each refresh: usually under 1 second
 - Occasionally several seconds (6 seconds was measured once)
+- Discovery has no cache. Each refresh lists all visit directories of the base collection again, so its time grows with the number of visit directories
 
 **Solutions**:
 
-1. **Be patient on first run**:
-   - Initial discovery always slower
-   - Builds cache for future use
-   - Subsequent refreshes much faster
+1. **Check the datastore file system**:
+   - A slow file system makes discovery slow
+   - Test how fast `ls` lists the base collection directory
+   - Contact administrator if the file system is slow
 
-2. **Verify date filtering enabled**:
-   - Check `PFS_OBSDATE_UTC` is set in `.env`
-   - Date filtering dramatically improves performance
-   - Without filtering, must check all visits
-
-3. **Check network to datastore**:
-   - Network latency affects discovery time
-   - Test connection to datastore
-   - Contact administrator if network issues
-
-4. **Reduce refresh frequency**:
+2. **Reduce refresh frequency**:
    - Edit `PFS_VISIT_REFRESH_INTERVAL` in `.env`
    - Increase interval (e.g., 600 seconds)
    - Or set to 0 to disable auto-refresh
@@ -504,9 +494,10 @@ This guide provides solutions to common issues you may encounter while using PFS
 **Symptom**: OB Code and Fiber ID selections don't synchronize
 
 **Expected behavior**:
-- Selecting OB Code → Fiber IDs auto-populate
-- Selecting Fiber ID → OB Codes auto-populate
-- Bidirectional synchronization
+- Selecting OB Code: Fiber IDs and table checkboxes update
+- Selecting Fiber ID: OB Codes and table checkboxes update
+- Checking table rows: Fiber IDs and OB Codes update
+- Before a visit is loaded, nothing synchronizes. After Load Visit, the Fiber ID dropdown offers only the fibers of the loaded visit
 
 **Solutions**:
 
@@ -520,8 +511,8 @@ This guide provides solutions to common issues you may encounter while using PFS
    - Load visit data
    - Test synchronization
 
-3. **Check Log tab**:
-   - Look for JavaScript errors
+3. **Check browser console**:
+   - Press F12 and look for JavaScript errors
    - Report to support if errors found
 
 ---
@@ -573,9 +564,10 @@ This guide provides solutions to common issues you may encounter while using PFS
 - Auto-dismiss after a few seconds
 
 **If no toasts appear**:
-1. Check browser notification settings (may be blocked)
+1. The toasts are drawn inside the page by the application. Browser notification settings do not affect them
 2. Check browser console for errors
-3. Functionality may still work even without toasts
+3. Reload the page
+4. Functionality may still work even without toasts. The status display in the sidebar also shows the result of Load Visit and of each plot button
 
 ---
 
@@ -615,17 +607,21 @@ Gather the following information:
 1. **What you were doing**: Step-by-step actions
 2. **Expected behavior**: What should have happened
 3. **Actual behavior**: What actually happened
-4. **Error messages**: From UI, Log tab, or browser console
+4. **Error messages**: From toasts, the status display, the plot tabs, or browser console
 5. **Visit number**: If issue is visit-specific
 6. **Browser**: Type and version
 7. **Screenshots**: If visual issue
 
 ### Check Logs
 
-**Application Log tab**:
-- Click Log tab in main panel
-- Look for error messages
+**Application messages**:
+- Every error appears in a toast. A failed Load Visit or plot also changes the status display in the sidebar, and a failed plot shows the error in its tab
+- The Log tab lists the parameters of the last action that succeeded. It does not show errors
 - Copy relevant messages for support
+
+**Server log** (administrators):
+- The server prints its log to the terminal or `tmux` session that runs `launch_app.bash`
+- Error lines contain `ERROR`
 
 **Browser Console**:
 - Press F12 to open developer tools
@@ -654,4 +650,5 @@ Gather the following information:
 
 - [Setup Guide](setup.md) - For installation and configuration issues
 - [User Guide](user-guide/index.md) - For usage questions
-- [CLAUDE.md](../CLAUDE.md) - Technical documentation and known limitations
+- [CLAUDE.md](../CLAUDE.md) - Notes for developers: constraints, conventions, and how to run the tests
+- [Roadmap (issue #133)](https://github.com/Subaru-SciOp/pfs_quicklook/issues/133) - Features that are not implemented yet

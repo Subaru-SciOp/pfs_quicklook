@@ -45,7 +45,7 @@ The script loads the LSST stack itself, so it can run from a fresh shell. It:
 1. Installs `requirements.txt` with the stack's Python (`pip install --target`), pinning every package the stack already provides to the stack's version.
 2. Removes those stack-provided packages (numpy, scipy, matplotlib, ...) from the userlib, leaving only what the stack lacks.
 3. Builds the new userlib next to the target and swaps it in. An existing userlib is kept as `<dir>.bak-YYYYmmddHHMMSS`; delete it once the app runs.
-4. Checks that `panel` loads from the userlib and `numpy` from the stack, and prints the versions of `numpy`, `panel`, `param`, `bokeh`, `holoviews`, and `datashader`.
+4. Checks that `numpy` does not load from the new userlib, and prints the version and location of `numpy`, `panel`, `param`, `bokeh`, `holoviews`, and `datashader`. Check in that output that `panel` comes from the userlib.
 
 Do not run `pip install --target ... -r requirements.txt` directly. That copies numpy and other compiled packages into the userlib, where they shadow the stack's own copies. After a stack upgrade to a new Python version, those copies fail to import (see [Import Errors](#import-errors)).
 
@@ -112,15 +112,16 @@ LSST_PYTHON_USERLIB="/work/<your_username>/lsst-stack-local-pythonlibs"
 **PFS_BASE_COLLECTION**
 - Base collection name for the observation night
 - Format typically: `u/obsproc/<semester>/<date>` (e.g., `u/obsproc/s25a/20250520b`)
-- Application will search for visit subcollections under this base collection
+- The application lists the six-digit visit directories in `$PFS_DATASTORE/$PFS_BASE_COLLECTION`. If that directory does not exist, the visit list is empty
 - Contact the PFS obsproc team for the correct collection name
 
 **PFS_OBSDATE_UTC**
-- Filters visits by observation date (UTC)
+- Filters visits by observation date (UTC). The filter is always on
 - Special value `"TODAY"` automatically uses current UTC date (recommended)
+- If the variable is unset or empty, the application also uses the current UTC date
 - Can also specify explicit date: `"2025-05-26"`
 - Only visits matching this date will be shown in the visit list
-- Configuration reloaded on each browser session start
+- The application dates a visit by the name of its newest run directory (`YYYYMMDDThhmmssZ`) inside the visit directory. A visit that is reprocessed on a later UTC date leaves the list at the next refresh
 
 **PFS_VISIT_REFRESH_INTERVAL**
 - How often to check for new visits (in seconds)
@@ -133,7 +134,8 @@ LSST_PYTHON_USERLIB="/work/<your_username>/lsst-stack-local-pythonlibs"
 - Full hostname of the server running the application
 - Required for WebSocket origin validation
 - Get your hostname with: `hostname -f`
-- Launch script validates this matches actual hostname before starting
+- Must equal the output of `hostname -f` on the server. The `localhost` in `.env.example` does not match it
+- If the value does not match, the launch script prints `Hostname mismatch: ...` and `Skipping application launch.`, then exits with status 0 without starting the server
 - Prevents accidental launches on wrong server
 
 **LSST_PYTHON_USERLIB**
@@ -141,6 +143,12 @@ LSST_PYTHON_USERLIB="/work/<your_username>/lsst-stack-local-pythonlibs"
 - Contains Panel and other dependencies not in LSST stack
 - Added to PYTHONPATH by launch script
 - Default target of `scripts/install_userlib.bash`
+
+#### Configuration Reload
+
+The application reads `.env` again each time a browser session starts, that is, on each page load or reload. A changed value of `PFS_DATASTORE`, `PFS_BASE_COLLECTION`, `PFS_OBSDATE_UTC`, or `PFS_VISIT_REFRESH_INTERVAL` applies to the sessions that start after the change. You do not need to restart the server. The application does not read `PFS_APP_HOSTNAME` or `LSST_PYTHON_USERLIB`. The launch script reads them, so a change to them needs a restart.
+
+A key that you delete from `.env` keeps its old value until you restart the server. The launch script exports every key of `.env` into the server's environment, and a reload sets only the keys that `.env` still contains. To change a value without a restart, edit the value. Do not delete the line.
 
 ### 6. Launch the Application
 
@@ -211,7 +219,7 @@ Replace `<your_server_hostname>` with the actual hostname configured in `.env`.
 
 1. Check that the application loads without errors
 2. Verify configuration display in sidebar shows correct values
-3. Confirm visit list populates (may take 10-20 seconds on first load)
+3. Confirm that the visit list populates
 4. Test loading a visit and creating plots
 
 ### Regular Maintenance
@@ -233,9 +241,9 @@ bash scripts/install_userlib.bash
 
 ## Troubleshooting Installation Issues
 
-### "Hostname mismatch" Error
+### "Hostname mismatch" Message
 
-**Symptom**: Launch script fails with hostname mismatch message
+**Symptom**: The launch script prints `Hostname mismatch: ...` and `Skipping application launch.`, then exits with status 0. No server starts.
 
 **Solution**:
 1. Check current hostname: `hostname -f`
@@ -307,13 +315,13 @@ If you expect many concurrent users:
 
 If visit discovery takes too long:
 
-1. **Verify date filtering** is enabled (`PFS_OBSDATE_UTC` is set)
-2. **Check network latency** to datastore
-3. **Reduce collection size** by using night-specific collections
-4. Visit discovery uses caching - first run is slow, subsequent refreshes are fast
+Visit discovery lists the visit directories in `$PFS_DATASTORE/$PFS_BASE_COLLECTION` and reads the run directories inside each one. It has no cache, so each refresh does the same work. Its time grows with the number of visit directories.
+
+1. **Check the response time** of the datastore file system, for example with `time ls <PFS_DATASTORE>/<PFS_BASE_COLLECTION>`, using the two values from `.env`
+2. **Reduce collection size** by using night-specific collections
 
 ## See Also
 
 - [User Guide](user-guide/index.md) - How to use the application
 - [Troubleshooting](troubleshooting.md) - Common issues and solutions
-- [CLAUDE.md](../CLAUDE.md) - Technical documentation for developers
+- [CLAUDE.md](../CLAUDE.md) - Notes for developers: constraints, conventions, and how to run the tests
