@@ -239,7 +239,6 @@ obcode_mc = pn.widgets.MultiChoice(
     sizing_mode="stretch_width",
 )
 
-# Offered until a visit is loaded; Load Visit narrows the options to its fibers
 ALL_FIBER_IDS = list(range(1, 2605))
 
 fibers_mc = pn.widgets.MultiChoice(
@@ -467,6 +466,26 @@ def apply_display_range(group, event):
         for mapper, stats in registry.values():
             low, high = display_limits(stats, event.new)
             mapper.update(low=low, high=high)
+
+
+def clear_loaded_visit():
+    """Forget the loaded visit
+
+    Resets the visit state and empties the Target Info tab and the OB Code
+    and Fiber ID selections. Plots and buttons are left to the caller.
+    """
+    get_session_state()["visit_data"] = {
+        "loaded": False,
+        "visit": None,
+        "pfsConfig": None,
+        "obcode_to_fibers": {},
+        "fiber_to_obcode": {},
+    }
+    pane_pfsconfig.objects = []
+    obcode_mc.value = []
+    obcode_mc.options = []
+    fibers_mc.value = []
+    fibers_mc.options = ALL_FIBER_IDS
 
 
 def load_data_callback(event=None):
@@ -743,28 +762,16 @@ def load_data_callback(event=None):
         pn.state.notifications.error(f"Failed to load visit data: {e}", duration=5000)
         logger.error(f"Load Visit failed after {elapsed_time:.2f} seconds: {e}")
         status_text.object = "**Error loading data**"
-        # On error, disable plot buttons
-        btn_plot_2d.disabled = True
-        btn_plot_1d.disabled = True
-        btn_plot_1d_image.disabled = True
+        clear_loaded_visit()
     finally:
-        # Always re-enable Load Data and Reset buttons
         btn_load_data.disabled = False
         btn_reset.disabled = False
-        # Enable plot buttons only if data was loaded successfully AND pfsMerged exists
-        state = get_session_state()
-        if state["visit_data"]["loaded"]:
-            pfsmerged_available = state["visit_data"].get("pfsmerged_exists", False)
-            if pfsmerged_available:
-                # Enable all plot buttons only when pfsMerged is available
-                btn_plot_2d.disabled = False
-                btn_plot_1d.disabled = False
-                btn_plot_1d_image.disabled = False
-            else:
-                # Keep all plot buttons disabled when pfsMerged is not available
-                btn_plot_2d.disabled = True
-                btn_plot_1d.disabled = True
-                btn_plot_1d_image.disabled = True
+        visit_data = get_session_state()["visit_data"]
+        plots_available = visit_data["loaded"] and visit_data.get(
+            "pfsmerged_exists", False
+        )
+        for button in (btn_plot_2d, btn_plot_1d, btn_plot_1d_image):
+            button.disabled = not plots_available
 
 
 def on_obcode_change(event):
@@ -1222,7 +1229,20 @@ def plot_2d_callback(event=None):
 
 
 def describe_fibers(fiber_ids, limit=10):
-    """``fiber 1``, or the count and the first ``limit`` IDs: ``3 fibers (1, 45, 92)``."""
+    """Name fibers for a message: ``fiber 1`` or ``3 fibers (1, 45, 92)``
+
+    Parameters
+    ----------
+    fiber_ids : list of int
+        Fiber IDs to name
+    limit : int, optional
+        Number of IDs listed before the list is cut with ``...``
+
+    Returns
+    -------
+    str
+        The single fiber, or the count followed by the first ``limit`` IDs
+    """
     if len(fiber_ids) == 1:
         return f"fiber {fiber_ids[0]}"
     shown = ", ".join(str(fid) for fid in fiber_ids[:limit])
@@ -1452,7 +1472,6 @@ def reset_app(event=None):
     Disables plot buttons and re-enables Load Data button.
     Clears OB Code options and all selections.
     """
-    pane_pfsconfig.objects = []
     pane_2d.objects = []
     pane_1d.objects = []
     pane_1d_image.objects = []
@@ -1461,15 +1480,7 @@ def reset_app(event=None):
     log_md.object = "**Reset.**"
     status_text.object = "**Ready**"
 
-    # Clear session state
-    state = get_session_state()
-    state["visit_data"] = {
-        "loaded": False,
-        "visit": None,
-        "pfsConfig": None,
-        "obcode_to_fibers": {},
-        "fiber_to_obcode": {},
-    }
+    clear_loaded_visit()
 
     # Disable plot buttons, enable Load Data and Reset
     btn_plot_2d.disabled = True
@@ -1478,12 +1489,7 @@ def reset_app(event=None):
     btn_load_data.disabled = False
     btn_reset.disabled = False
 
-    # Clear OB Code and Fiber ID selections
     visit_mc.value = []
-    obcode_mc.options = []
-    obcode_mc.value = []
-    fibers_mc.value = []
-    fibers_mc.options = ALL_FIBER_IDS
 
 
 # --- Asynchronous visit discovery ---
