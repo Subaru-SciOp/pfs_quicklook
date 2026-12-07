@@ -440,6 +440,8 @@ def test_bokehjs_has_the_names_of_the_press_gesture_patch():
     )
     assert start_timeout, "UIGestures has no method _start_timeout"
     assert "this._pointer_timeout()" in start_timeout[1]
+    # The patch tells the plot canvas from the toolbar buttons by this flag.
+    assert bundle.count("must_be_target: true") == 1
 
 
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
