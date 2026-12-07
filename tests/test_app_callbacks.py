@@ -328,39 +328,30 @@ def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
     assert delivered == []
 
 
-NOT_FOUND = (
-    "Dataset pfsArm with data ID {visit: 100001} could not be found in collections"
-)
+MISSING = "missing"
 
 
 def arm_result(spectrograph, arm, problem=None):
+    if problem == MISSING:
+        return qc.MissingArm(spectrograph, arm)
     if problem is not None:
-        return (arm, None, None, problem)
+        return qc.FailedArm(spectrograph, arm, problem)
     array = np.arange(64, dtype=np.float32).reshape(8, 8)
-    metadata = {
-        "title": f"{qc.ARM_NAMES[arm]} ({arm}{spectrograph})",
-        "width": 8,
-        "height": 8,
-        "spectrograph": spectrograph,
-        "display_stats": qc.compute_display_stats(array),
-        "fiber_id_map": None,
-        "wavelength_map": None,
-    }
-    return (arm, array, metadata, None)
+    return qc.ArmImage(spectrograph, arm, array, qc.compute_display_stats(array))
 
 
 def show_2d(app, monkeypatch, arms_by_spectrograph):
     """Run Show 2D Images with canned arm results.
 
-    ``arms_by_spectrograph`` maps a spectrograph to ``{arm: problem}``, where
-    the problem is None for an arm with an image.
+    ``arms_by_spectrograph`` maps a spectrograph to ``{arm: problem}``. The
+    problem is None for an arm with an image, MISSING for an arm without
+    data, or an error message.
     """
-    results = {
-        spectrograph: [
-            arm_result(spectrograph, arm, problem) for arm, problem in arms.items()
-        ]
+    results = [
+        arm_result(spectrograph, arm, problem)
         for spectrograph, arms in arms_by_spectrograph.items()
-    }
+        for arm, problem in arms.items()
+    ]
     requested = {}
 
     def fake_build(**kwargs):
@@ -374,7 +365,7 @@ def show_2d(app, monkeypatch, arms_by_spectrograph):
     )
     load(app, VISIT)
     app.toasts.clear()
-    app.ns["spectro_cbg"].value = [f"SM{s}" for s in arms_by_spectrograph]
+    app.ns["spectro_cbg"].value = list(arms_by_spectrograph)
     app.ns["plot_2d_callback"]()
     return requested
 
@@ -395,7 +386,7 @@ def test_2d_images_show_the_arms_of_a_red_visit_and_name_the_missing_arm(
     app, monkeypatch
 ):
     requested = show_2d(
-        app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": NOT_FOUND}}
+        app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": MISSING}}
     )
 
     assert shown_2d(app) == {
@@ -415,7 +406,7 @@ def test_2d_images_show_the_arms_of_a_red_visit_and_name_the_missing_arm(
 
 
 def test_2d_images_put_the_medium_red_arm_between_blue_and_nir(app, monkeypatch):
-    show_2d(app, monkeypatch, {1: {"b": None, "r": NOT_FOUND, "n": None, "m": None}})
+    show_2d(app, monkeypatch, {1: {"b": None, "r": MISSING, "n": None, "m": None}})
 
     assert shown_2d(app) == {
         "SM1": (
@@ -437,7 +428,7 @@ def test_2d_images_report_an_arm_that_failed_below_the_other_arms(app, monkeypat
     show_2d(
         app,
         monkeypatch,
-        {1: {"b": None, "r": None, "n": "disk on fire", "m": NOT_FOUND}},
+        {1: {"b": None, "r": None, "n": "disk on fire", "m": MISSING}},
     )
 
     assert shown_2d(app) == {
@@ -456,9 +447,9 @@ def test_2d_images_leave_out_a_spectrograph_without_any_image(app, monkeypatch):
         app,
         monkeypatch,
         {
-            1: {"b": None, "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND},
-            2: {"b": NOT_FOUND, "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND},
-            3: {"b": "disk on fire", "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND},
+            1: {"b": None, "r": MISSING, "n": MISSING, "m": MISSING},
+            2: {"b": MISSING, "r": MISSING, "n": MISSING, "m": MISSING},
+            3: {"b": "disk on fire", "r": MISSING, "n": MISSING, "m": MISSING},
         },
     )
 
@@ -471,7 +462,7 @@ def test_2d_images_without_any_image_are_an_error(app, monkeypatch):
     show_2d(
         app,
         monkeypatch,
-        {1: {"b": NOT_FOUND, "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND}},
+        {1: {"b": MISSING, "r": MISSING, "n": MISSING, "m": MISSING}},
     )
 
     assert [kind for kind, _ in app.toasts] == ["error"]
