@@ -10,7 +10,7 @@ The 2D image view displays sky-subtracted spectral images from the detector. The
 
 [![2D Spectral Images](../img/screenshot_2dimage.png)](../img/screenshot_2dimage.png)
 
-The screenshot shows the interactive 2D image view after sky subtraction for all spectrographs and arms in the main panel.
+The screenshot shows the sky-subtracted 2D images of SM1: the blue arm in full view, and the red arm zoomed in with the hover tooltip. The red lines mark the two fibers that are selected in the sidebar (see [Fiber Marks](#fiber-marks)). The [Display Range](#display-range) selector is above the images.
 
 ## Prerequisites
 

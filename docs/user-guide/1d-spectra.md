@@ -47,7 +47,7 @@ Shows selected fiber spectra as interactive line plots:
 
 [![1D Gallery View](../img/screenshot_pfsmerged.png)](../img/screenshot_pfsmerged.png)
 
-The screenshot shows the collection of 1D spectra (`pfsMerged`) in gallery format in the main panel.
+The screenshot shows all 1D spectra of the visit (`pfsMerged`) as one image, one row for each fiber, with the hover tooltip and the display range selector.
 
 ### Creating the Gallery View
 
@@ -150,7 +150,7 @@ The toolbar has these tools: pan, box zoom, wheel zoom, undo, redo, reset, save,
 
 [![Individual 1D Spectra](../img/screenshot_1dspec.png)](../img/screenshot_1dspec.png)
 
-The screenshot shows the interactive individual 1D spectra view in the main panel.
+The screenshot shows the 1D spectra of two selected fibers with the hover tooltip. The second fiber is muted, as every fiber after the first is by default. The [Binning](#binning) control is above the plot.
 
 ### Selecting Fibers
 

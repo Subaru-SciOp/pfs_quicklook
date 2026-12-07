@@ -66,8 +66,8 @@ If you're installing, configuring, or maintaining PFS QuickLook:
 
 All screenshots referenced in the documentation are located in [`img/`](img/) directory:
 
-- [`screenshot_loadvisit.png`](img/screenshot_loadvisit.png) - Load visit interface
-- [`screenshot_2dimage.png`](img/screenshot_2dimage.png) - 2D spectral images
+- [`screenshot_loadvisit.png`](img/screenshot_loadvisit.png) - Target Info tab after Load Visit
+- [`screenshot_2dimage.png`](img/screenshot_2dimage.png) - 2D spectral images with fiber marks
 - [`screenshot_pfsmerged.png`](img/screenshot_pfsmerged.png) - 1D gallery view
 - [`screenshot_1dspec.png`](img/screenshot_1dspec.png) - Individual 1D spectra
 
