@@ -253,6 +253,17 @@ def test_reset_forgets_the_visit_and_offers_every_fiber_again(app):
     assert plot_buttons_disabled(app) == [True, True, True]
 
 
+def test_the_selection_sync_survives_an_update_that_raises(app):
+    load(app, VISIT)
+
+    with pytest.raises(RuntimeError):
+        with app.ns["syncing_selection"]():
+            raise RuntimeError("a widget update failed")
+    select_fibers(app, [2])
+
+    assert selection(app) == (["star"], [2], [2])
+
+
 def test_1d_spectra_plots_the_fibers_that_have_a_spectrum(app):
     load(app, VISIT)
     select_fibers(app, [1, 2])
