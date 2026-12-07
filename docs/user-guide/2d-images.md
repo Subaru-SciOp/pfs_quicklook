@@ -253,7 +253,7 @@ For performance:
 
 **Solutions**:
 
-1. Read the error toast ("Failed to show 2D image: ..."). The 2D Images tab shows the same error after "Error:". If the toast names spectrographs, for example "Failed to show 2D image: SM1, SM3 (see the tabs)", the tab of each spectrograph lists the error of each arm. The Log tab does not show errors
+1. Read the error toast ("Failed to show 2D image: ..."). If the toast names spectrographs, for example "Failed to show 2D image: SM1, SM3 (see the tabs)", the tab of each spectrograph lists the error of each arm. Otherwise the 2D Images tab shows the same error after "Error:". The Log tab does not show errors
 2. Verify all required data products exist in Butler datastore
 3. Read the notes below the images for arms that are missing or failed
 4. Try reloading visit data and plotting again

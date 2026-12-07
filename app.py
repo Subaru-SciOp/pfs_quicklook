@@ -939,6 +939,7 @@ def plot_2d_callback(event=None):
             pn.state.notifications.error(
                 f"Failed to show 2D image: {failed_names} (see the tabs)", duration=5000
             )
+            logger.error(f"Failed to show 2D image: no arm of {failed_names} has an image")
             return
 
         pane_2d.objects = [
