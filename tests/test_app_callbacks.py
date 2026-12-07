@@ -12,6 +12,7 @@ import pytest
 
 pytest.importorskip("lsst.daf.butler")
 
+import holoviews as hv
 import panel as pn
 from bokeh.document import Document
 from panel.io.state import set_curdoc
@@ -325,3 +326,163 @@ def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
     )
 
     assert delivered == []
+
+
+NOT_FOUND = (
+    "Dataset pfsArm with data ID {visit: 100001} could not be found in collections"
+)
+
+
+def arm_result(spectrograph, arm, problem=None):
+    if problem is not None:
+        return (arm, None, None, problem)
+    array = np.arange(64, dtype=np.float32).reshape(8, 8)
+    metadata = {
+        "title": f"{qc.ARM_NAMES[arm]} ({arm}{spectrograph})",
+        "width": 8,
+        "height": 8,
+        "spectrograph": spectrograph,
+        "display_stats": qc.compute_display_stats(array),
+        "fiber_id_map": None,
+        "wavelength_map": None,
+    }
+    return (arm, array, metadata, None)
+
+
+def show_2d(app, monkeypatch, arms_by_spectrograph):
+    """Run Show 2D Images with canned arm results.
+
+    ``arms_by_spectrograph`` maps a spectrograph to ``{arm: problem}``, where
+    the problem is None for an arm with an image.
+    """
+    results = {
+        spectrograph: [
+            arm_result(spectrograph, arm, problem) for arm, problem in arms.items()
+        ]
+        for spectrograph, arms in arms_by_spectrograph.items()
+    }
+    requested = {}
+
+    def fake_build(**kwargs):
+        requested.update(kwargs)
+        return results
+
+    monkeypatch.setitem(
+        app.ns["plot_2d_callback"].__globals__,
+        "build_2d_arrays_multi_spectrograph",
+        fake_build,
+    )
+    load(app, VISIT)
+    app.toasts.clear()
+    app.ns["spectro_cbg"].value = [f"SM{s}" for s in arms_by_spectrograph]
+    app.ns["plot_2d_callback"]()
+    return requested
+
+
+def shown_2d(app):
+    """Map each spectrograph tab to (image titles in order, note texts)."""
+    spectrograph_tabs = app.ns["pane_2d"].select(pn.Tabs)[0]
+    return {
+        name: (
+            [hv.render(pane.object).title.text for pane in tab.select(pn.pane.HoloViews)],
+            [note.object for note in tab.select(pn.pane.Markdown)],
+        )
+        for name, tab in zip(spectrograph_tabs._names, spectrograph_tabs.objects)
+    }
+
+
+def test_2d_images_show_the_arms_of_a_red_visit_and_name_the_missing_arm(
+    app, monkeypatch
+):
+    requested = show_2d(
+        app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": NOT_FOUND}}
+    )
+
+    assert shown_2d(app) == {
+        "SM1": (
+            ["Blue (b1)", "Red (r1)", "NIR (n1)"],
+            ["_Note: Medium-Red arm(s) not available for this visit_"],
+        )
+    }
+    assert app.toasts == [("success", "2D plot created for 1 spectrograph(s)")]
+    assert requested["spectrographs"] == [1]
+    assert requested["arms"] == ["b", "r", "n", "m"]
+    assert sorted(app.ns["get_session_state"]()["color_mappers"]["2d"]) == [
+        "b1",
+        "n1",
+        "r1",
+    ]
+
+
+def test_2d_images_put_the_medium_red_arm_between_blue_and_nir(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": NOT_FOUND, "n": None, "m": None}})
+
+    assert shown_2d(app) == {
+        "SM1": (
+            ["Blue (b1)", "Medium-Red (m1)", "NIR (n1)"],
+            ["_Note: Red arm(s) not available for this visit_"],
+        )
+    }
+
+
+def test_2d_images_put_the_medium_red_arm_last_next_to_a_red_arm(app, monkeypatch):
+    show_2d(app, monkeypatch, {1: {"b": None, "r": None, "n": None, "m": None}})
+
+    assert shown_2d(app) == {
+        "SM1": (["Blue (b1)", "Red (r1)", "NIR (n1)", "Medium-Red (m1)"], [])
+    }
+
+
+def test_2d_images_report_an_arm_that_failed_below_the_other_arms(app, monkeypatch):
+    show_2d(
+        app,
+        monkeypatch,
+        {1: {"b": None, "r": None, "n": "disk on fire", "m": NOT_FOUND}},
+    )
+
+    assert shown_2d(app) == {
+        "SM1": (
+            ["Blue (b1)", "Red (r1)"],
+            [
+                "_Note: Medium-Red arm(s) not available for this visit_\n\n"
+                "_Error loading NIR: disk on fire_"
+            ],
+        )
+    }
+
+
+def test_2d_images_leave_out_a_spectrograph_without_any_image(app, monkeypatch):
+    requested = show_2d(
+        app,
+        monkeypatch,
+        {
+            1: {"b": None, "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND},
+            2: {"b": NOT_FOUND, "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND},
+            3: {"b": "disk on fire", "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND},
+        },
+    )
+
+    assert list(shown_2d(app)) == ["SM1"]
+    assert app.toasts == [("success", "2D plot created for 1 spectrograph(s)")]
+    assert requested["spectrographs"] == [1, 2, 3]
+
+
+def test_2d_images_without_any_image_are_an_error(app, monkeypatch):
+    show_2d(
+        app,
+        monkeypatch,
+        {1: {"b": NOT_FOUND, "r": NOT_FOUND, "n": NOT_FOUND, "m": NOT_FOUND}},
+    )
+
+    assert [kind for kind, _ in app.toasts] == ["error"]
+    assert app.ns["pane_2d"].objects[0].object.startswith(
+        "**Error:** No 2D plots were successfully created."
+    )
+    assert app.ns["status_text"].object == "**Error creating 2D plot**"
+
+
+def test_2d_images_need_a_spectrograph(app, monkeypatch):
+    show_2d(app, monkeypatch, {})
+
+    assert app.toasts == [("warning", "Select at least one spectrograph.")]
+    assert not app.ns["btn_plot_2d"].disabled
