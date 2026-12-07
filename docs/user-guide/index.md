@@ -15,20 +15,19 @@ PFS QuickLook is a web application that provides interactive visualization of 2D
 - **1D Gallery View**: 2D representation showing all fiber spectra at once
 - **1D Spectra Visualization**: Interactive plots with fiber selection and filtering
 - **Automatic Visit Discovery**: Background discovery with configurable auto-refresh
-- **Real-time Configuration Display**: Shows current datastore, collection, and observation date
+- **Configuration Display**: Shows current datastore, collection, and observation date
 
 ### Performance Features
 
-- **Parallel Processing**: Fast data loading utilizing multiple CPU cores
-- **Session Caching**: Intelligent caching for improved performance
-- **Non-blocking UI**: All long operations run in background
+- **Parallel Processing**: Show 2D Images builds up to 16 arm images at once
+- **Background Visit Discovery**: The visit list is discovered in a background thread
 - **Multi-user Support**: Independent sessions for concurrent users
 
 ### User Interface
 
 - **Bidirectional Fiber Selection**: Automatic linking between OB codes and Fiber IDs
 - **Visit List**: Newest visits first for easy access to recent observations
-- **Toast Notifications**: User-friendly feedback for all operations
+- **Toast Notifications**: Messages for finished actions, warnings, and errors
 - **Responsive Design**: Works on various screen sizes
 
 ## Basic Workflow
@@ -60,19 +59,20 @@ Choose which spectrographs (1-4) to visualize in 2D image visualization step usi
 
 ### 4. Visualize Data
 
-After loading visit data, you can create visualizations:
+After loading visit data, you can create visualizations. The three buttons stay disabled if the visit has no `pfsMerged` yet, which means that data reduction is still in progress:
 
 - **Show 2D Images (Optional)**: Display sky-subtracted 2D images for all selected spectrographs and arms (showing `calexp` images)
 - **Show 1D Spectra Image (Recommended)**: Show a gallery view of all 1D fiber spectra (showing `pfsMerged` images)
 - **Show 1D Spectra (Recommended)**: Display individual 1D spectra for selected fibers (showing `pfsMerged` spectra)
 
-### 5. Filter Fibers (Optional)
+### 5. Select Fibers
 
-For focused analysis of specific fibers:
+**Show 1D Spectra** needs at least one selected fiber. **Show 2D Images** and **Show 1D Spectra Image** do not use the selection. To select fibers:
 
+- Check rows in the **Target Info** table - Fiber IDs and OB codes auto-populate
 - Select by **OB Code** (observation code) - Fiber IDs auto-populate
 - Select by **Fiber ID** directly - OB codes auto-populate
-- The selection boxes are bidirectionally synchronized
+- The table and the two selection boxes are synchronized
 
 ## Quick Navigation
 
@@ -140,6 +140,11 @@ The sidebar contains all controls and is organized into sections:
    - Base collection name
    - Observation date (UTC)
 
+7. **Help Section**
+
+   - "User Guide on GitHub" button
+   - "GitHub Repository" button
+
 ### Main Panel (Right)
 
 The main panel contains tabbed views:
@@ -148,7 +153,7 @@ The main panel contains tabbed views:
 - **2D Images**: Tabs for each spectrograph (SM1-4) with horizontal arm layout
 - **1D Image**: Gallery view of all fiber spectra
 - **1D Spectra**: Interactive plot of selected fiber spectra
-- **Log**: Execution status and parameter information
+- **Log**: Parameters of the last action that succeeded. Errors are not shown here
 
 ## Getting Help
 
@@ -156,7 +161,7 @@ If you encounter issues:
 
 1. Check the **[Troubleshooting Guide](../troubleshooting.md)** for common problems
 2. Review the configuration display to verify settings
-3. Check the Log tab for error messages
+3. Read the error toast and the status display in the sidebar
 4. Contact support (see main [README](../README.md) for contact information)
 
 ## Next Steps

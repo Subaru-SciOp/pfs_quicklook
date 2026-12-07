@@ -20,7 +20,7 @@ Before loading data, verify the configuration display in the sidebar shows the c
 
 - **Datastore**: Path to the Butler datastore (e.g., `/work/datastore`)
 - **Base Collection**: Collection name for the observation night (e.g., `u/obsproc/s25a/20250520b`)
-- **Observation Date**: UTC date for filtering visits (e.g., `2025-05-26` or `TODAY`)
+- **Observation Date**: UTC date for filtering visits (e.g., `2025-05-26`). If the server is configured with `TODAY`, the sidebar shows today's UTC date
 
 This configuration is loaded from the server's `.env` file and automatically updates when you reload your browser session. If the settings look incorrect, contact your administrator.
 
@@ -28,21 +28,22 @@ This configuration is loaded from the server's `.env` file and automatically upd
 
 ### 1. Select Visit
 
-In the **Data Selection** section, choose a visit from the dropdown menu:
+Choose a visit from the dropdown menu:
 
-1. Click on the **Visit** selection box
+1. Click the visit selection box at the top of the sidebar. It shows "Select a visit..." when the visit list is ready
 2. A dropdown list appears showing available visits
 3. Visits are sorted with **newest first** for easy access to recent observations
 4. You can:
    - Scroll through the list to browse available visits
    - Type a visit number to search (e.g., typing `126714` will filter to matching visits)
+5. Only one visit can be selected. Picking another visit replaces the current one
 
 **About Visit Lists**:
 
-- The visit list is automatically discovered when you first load the page
-- Initial discovery may take 10-20 seconds depending on the number of visits
+- The visit list is automatically discovered when you first load the page. The dropdown shows "Loading visits..." until it is done
 - Visit list automatically refreshes based on the configured interval (default: 5 minutes)
 - Only visits matching the configured observation date are shown
+- The application dates a visit by its newest processing run. A visit that is reprocessed on a later UTC date leaves the list at the next refresh
 
 ### 2. Load Visit Data
 
@@ -52,8 +53,12 @@ Once you've selected a visit:
 2. The application will:
    - Retrieve the pfsConfig (fiber configuration) from the Butler datastore
    - Populate the OB Code dropdown with available observation codes
-   - Enable the Show 2D Images, Show 1D Spectra, and Show 1D Spectra Image buttons
+   - Enable the Show 2D Images, Show 1D Spectra, and Show 1D Spectra Image buttons, if `pfsMerged` exists for the visit
 3. Watch the status display for confirmation
+
+If `pfsMerged` does not exist yet, the toast "Visit XXXXX found, but data reduction may still be in progress." appears. The visit loads, but the three plot buttons stay disabled. Click **Load Visit** again later.
+
+If loading fails, an error toast "Failed to load visit data: ..." appears and the status display says "Error loading data". No visit is then loaded: the Target Info tab is empty and the plot buttons are disabled.
 
 ### 3. Verify Loading Success
 
@@ -67,9 +72,9 @@ After loading completes, you should see:
 
 ✅ **OB Code dropdown**: Now populated with available observation codes
 
-✅ **Fiber ID dropdown**: Now populated with all fiber IDs (1-2604)
+✅ **Fiber ID dropdown**: Now offers the fiber IDs of the loaded visit
 
-✅ **Plot buttons**: Now enabled and ready to use
+✅ **Plot buttons**: Enabled if `pfsMerged` exists for the visit
 
 ✅ **Target Info tab**: Automatically switched to show fiber configuration table
 
@@ -81,9 +86,9 @@ After loading data, the application automatically switches to the **Target Info*
 
 At the top of the tab, you'll see:
 
-- **pfsDesignId**: Design identifier (hexadecimal)
-- **RA/Dec Boresight**: Telescope pointing coordinates
-- **Position Angle**: Rotator position
+- **pfsDesign ID**: Design identifier, in decimal and in hexadecimal
+- **RA** and **Dec**: Telescope pointing coordinates (boresight), in degrees
+- **PA**: Position angle, in degrees
 - **Arms**: Which spectrograph arms have data
 - **Design Name**: Observation design name (if available)
 
@@ -93,15 +98,15 @@ An interactive table showing details for each fiber:
 
 **Columns**:
 
-- **fiberId**: Fiber identifier (1-2604)
-- **spectrograph**: Which spectrograph module (1-4)
-- **objId**: Object identifier
-- **obCode**: Observation code (e.g., `obj_sky`, `obj_science`)
-- **ra/dec**: Target coordinates
-- **catId**: Catalog identifier
-- **targetType**: Type of target
-- **fiberStatus**: Fiber status (e.g., `GOOD`, `BROKENFIBER`)
-- **proposalId**: Proposal identifier
+- **Fiber ID**: Fiber identifier (1-2604)
+- **Sp**: Which spectrograph module (1-4)
+- **Object ID**: Object identifier
+- **OB Code**: Observation code (e.g., `obj_sky`, `obj_science`)
+- **RA** and **Dec**: Target coordinates
+- **Catalog ID**: Catalog identifier
+- **Target Type**: Type of target
+- **Fiber Status**: Fiber status (e.g., `GOOD`, `BROKENFIBER`)
+- **Proposal ID**: Proposal identifier
 
 **Table Features**:
 
@@ -110,7 +115,7 @@ An interactive table showing details for each fiber:
   - Click checkboxes to select individual fibers
   - Selected rows automatically update **Fiber ID** and **OB Code** widgets in sidebar
   - Selections sync bidirectionally: changes in sidebar also update table checkboxes
-- **Filtering**: Click column headers to filter by value
+- **Filtering**: Type in the box below a column header to filter by value. RA and Dec have no filter box
 - **Visual styling**:
   - **Bold text**: SCIENCE targets with GOOD status (important targets)
   - **Bold gray**: SCIENCE targets with problematic status
@@ -130,8 +135,9 @@ The visit list automatically refreshes at the configured interval:
 
 - **Default**: Every 5 minutes (300 seconds)
 - **Purpose**: Automatically discover new visits as they become available
-- **Notification**: A toast notification appears when refresh begins
+- **Notification**: A toast notification ("Updating visit list...") appears when refresh begins, and another one when new visits are found
 - **Background**: Refresh runs in background without blocking the UI
+- **Failure**: If a refresh fails, the list keeps its visits and an error toast appears
 
 You can continue working with loaded data while the visit list refreshes.
 
@@ -180,7 +186,7 @@ You must manually select a visit from the dropdown. There is no automatic loadin
 
 **Solutions**:
 
-1. Verify a visit is selected in the dropdown
+1. Verify a visit is selected in the dropdown. Without one, the toast "Select at least one visit." appears
 2. Check browser console for JavaScript errors (F12 → Console tab)
 3. Try reloading the browser page
 4. Check that browser WebSocket connection is active
@@ -198,8 +204,7 @@ You must manually select a visit from the dropdown. There is no automatic loadin
 **Solutions**:
 
 1. Wait patiently - first load after application restart may be slower
-2. Subsequent loads should be faster due to caching
-3. Contact administrator if consistently slow
+2. Contact administrator if consistently slow
 
 ### Wrong Configuration Displayed
 
