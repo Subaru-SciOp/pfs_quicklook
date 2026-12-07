@@ -19,6 +19,7 @@ from panel.io.state import set_curdoc
 
 import quicklook_core as qc
 from bokeh.models import GlyphRenderer, HoverTool, LinearAxis
+from bokeh.themes import Theme
 from fiber_marks import (
     MARK_OFFSET,
     MAX_LABELLED_FIBERS,
@@ -1178,6 +1179,19 @@ def test_the_marks_sit_at_the_right_edge_in_the_mark_color(app):
     assert axis.major_tick_out > 0
     assert axis.major_tick_in == 0
     assert axis.axis_line_color is None
+
+
+def test_the_page_theme_cannot_fade_the_ticks_of_the_marks(app):
+    # The template's theme draws axis ticks at half opacity
+    figure = show_marked_1d_image(app, fibers=[3])
+    page = Document()
+    page.theme = Theme(json={"attrs": {"Axis": {"major_tick_line_alpha": 0.5}}})
+
+    page.add_root(figure)
+
+    axis = figure.select_one({"name": "fiber_marks"})
+    assert axis.major_tick_line_alpha == qc.MARK_ALPHA
+    assert figure.yaxis[0].major_tick_line_alpha == 0.5
 
 
 def test_a_fiber_that_the_1d_image_does_not_hold_gets_no_mark(app):
