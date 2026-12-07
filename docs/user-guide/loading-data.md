@@ -10,7 +10,7 @@ Loading visit data is the first step in the QuickLook workflow. This operation r
 
 [![Load Visit Interface](../img/screenshot_loadvisit.png)](../img/screenshot_loadvisit.png)
 
-The screenshot shows the pointing and target information loaded in the main panel after a successful visit load.
+The screenshot shows the Target Info tab after a visit is loaded: the pointing information, and the target table below it. Here the table is filtered to the OB codes that contain `observatory`.
 
 ## Before You Start
 
