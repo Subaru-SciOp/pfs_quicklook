@@ -379,20 +379,21 @@ def hides_the_tooltip_while_dragging(figure):
     """Tell whether the page hides the hover tooltip during a drag on a figure.
 
     The figure must have one callback at the start and one at the end of a
-    drag, both toggling one class of <body>, and the page CSS must hide the
+    drag, both naming one class of <body>, and the page CSS must hide the
     hover tooltip under that class.
     """
     starts = figure.js_event_callbacks.get("panstart", [])
     ends = figure.js_event_callbacks.get("panend", [])
     if len(starts) != 1 or len(ends) != 1:
         return False
-    toggled = re.findall(
-        r'document\.body\.classList\.toggle\("([\w-]+)"', starts[0].code + ends[0].code
-    )
-    if len(toggled) != 2 or toggled[0] != toggled[1]:
+    found = [
+        re.findall(r'document\.body\.classList\.\w+\("([\w-]+)"', cb.code)
+        for cb in starts + ends
+    ]
+    if not all(found) or len({name for names in found for name in names}) != 1:
         return False
     rule = (
-        rf"body\.{toggled[0]} \.bk-Tooltip\.bk-non-interactive"
+        rf"body\.{found[0][0]} \.bk-Tooltip\.bk-non-interactive"
         r" \{\s*visibility: hidden;"
     )
     return any(re.search(rule, css) for css in pn.config.raw_css)
