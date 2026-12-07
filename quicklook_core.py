@@ -3,7 +3,6 @@
 
 import os
 import sys
-import traceback
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -187,66 +186,6 @@ def get_butler(datastore: str, base_collection: str, visit: int) -> "Butler":
     return Butler(datastore, collections=[collection], writeable=False)
 
 
-def get_butler_cached(
-    datastore: str, base_collection: str, visit: int, butler_cache: dict | None = None
-) -> "Butler":
-    """Return a Butler with optional session-level caching
-
-    This function wraps get_butler() with caching support to avoid repeated
-    Butler instance creation for the same visit. Butler instances are read-only
-    and thread-safe, making them safe to cache and reuse.
-
-    Parameters
-    ----------
-    datastore : str
-        Path to Butler datastore
-    base_collection : str
-        Base collection name
-    visit : int
-        Visit number
-    butler_cache : dict, optional
-        Dictionary for caching Butler instances. Key format: (datastore, collection, visit).
-        If None, no caching is performed (falls back to get_butler()).
-        Default is None.
-
-    Returns
-    -------
-    Butler
-        Butler instance for the specified visit collection (cached or newly created)
-
-    Notes
-    -----
-    Performance impact:
-    - Saves ~0.1-0.2s per Butler creation
-    - With 16 arms, saves ~1.6-3.2s total if cache is used
-    - Butler instances are read-only and safe to share across arms/spectrographs
-    """
-    if butler_cache is None:
-        # No caching requested, use standard get_butler
-        return get_butler(datastore, base_collection, visit)
-
-    # Create cache key
-    cache_key = (datastore, base_collection, visit)
-
-    # Check if Butler is already cached
-    if cache_key in butler_cache:
-        logger.debug(
-            f"Using cached Butler for visit {visit} (datastore={datastore}, collection={base_collection})"
-        )
-        return butler_cache[cache_key]
-
-    # Butler not in cache, create new one
-    logger.debug(
-        f"Creating new Butler for visit {visit} (datastore={datastore}, collection={base_collection})"
-    )
-    butler = get_butler(datastore, base_collection, visit)
-
-    # Store in cache for future use
-    butler_cache[cache_key] = butler
-
-    return butler
-
-
 def discover_visits(
     datastore: str,
     base_collection: str,
@@ -285,152 +224,145 @@ def discover_visits(
         f"Discovering visits for date: {obsdate_utc} (cached: {len(cached_visits)})"
     )
 
+    # The registry has the same visits as collections, but queryCollections reads
+    # every collection of the repository to match them and starves the other
+    # threads while it does (#105).
     try:
-        # The registry has the same visits as collections, but queryCollections reads
-        # every collection of the repository to match them and starves the other
-        # threads while it does (#105).
-        all_visits = [
-            int(name)
-            for name in os.listdir(os.path.join(datastore, base_collection))
-            if len(name) == 6 and name.isdigit()
-        ]
-
-        # Separate cached and new visits
-        cached_valid_visits = []
-        new_visits = []
-
-        for visit in all_visits:
-            if visit in cached_visits:
-                # Check if cached date matches current filter
-                if cached_visits[visit] == obsdate_utc:
-                    cached_valid_visits.append(visit)
-                    logger.debug(f"Visit {visit} found in cache (date matches)")
-                else:
-                    # Date filter changed, need to re-check
-                    new_visits.append(visit)
-                    logger.debug(
-                        f"Visit {visit} in cache but date changed ({cached_visits[visit]} -> {obsdate_utc})"
-                    )
-            else:
-                new_visits.append(visit)
-
-        logger.info(
-            f"Total visits: {len(all_visits)}, cached: {len(cached_valid_visits)}, new: {len(new_visits)}"
-        )
-
-        # Filter new visits by observation date by parsing directory names
-        def check_visit_date(visit):
-            """Check if visit matches the observation date by parsing directory structure
-
-            The data is stored like {datastore}/{base_collection}/{visit}/YYYYMMDDThhmmssZ
-            We can extract the date directly from the timestamp directory name instead
-            of calling Butler, which is much faster (~100x speedup).
-            """
-            try:
-                visit_path = os.path.join(datastore, base_collection, str(visit))
-
-                # List subdirectories (timestamp directories like "20250521T111558Z")
-                if not os.path.exists(visit_path):
-                    logger.debug(f"Visit path does not exist: {visit_path}")
-                    return (visit, None)
-
-                # List subdirectories matching timestamp pattern (YYYYMMDDThhmmssZ)
-                # Filter upfront to only include valid timestamp directories
-                subdirs = [
-                    d
-                    for d in os.listdir(visit_path)
-                    if (
-                        os.path.isdir(os.path.join(visit_path, d))
-                        and not d.startswith(".")  # Exclude hidden directories
-                        and not d.endswith(".dmQa")  # Skip QA directories
-                        and len(d) >= 15  # Full format is YYYYMMDDThhmmssZ (16 chars)
-                        and d[8] == "T"  # T at position 8
-                        and d[:8].isdigit()  # YYYYMMDD is numeric
-                        and d[9:15].isdigit()  # hhmmss is numeric
-                    )
-                ]
-
-                if not subdirs:
-                    logger.debug(f"No timestamp directories found in {visit_path}")
-                    return (visit, None)
-
-                # Sort subdirectories to ensure deterministic selection
-                # Use the most recent timestamp (last alphabetically)
-                subdirs.sort()
-                timestamp_dir = subdirs[-1]
-
-                # Parse date from timestamp (format: YYYYMMDDThhmmssZ)
-                # Extract YYYY-MM-DD from YYYYMMDDThhmmssZ
-                # Use direct string slicing for maximum performance (~100x faster than datetime.strptime)
-                date_str = timestamp_dir[:8]  # YYYYMMDD
-                # Convert to YYYY-MM-DD format
-                obstime = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
-                logger.debug(
-                    f"Visit {visit} observation date: {obstime} (from {timestamp_dir})"
-                )
-
-                if obstime == obsdate_utc:
-                    logger.debug(f"Visit {visit} date {obstime} matches {obsdate_utc}")
-                    return (visit, obsdate_utc)
-
-                return (visit, None)
-            except Exception as e:
-                logger.warning(f"Failed to check visit {visit}: {e}")
-                return (visit, None)
-
-        # Only check new visits if there are any
-        new_valid_visits = []
-        updated_cache = cached_visits.copy()
-
-        if new_visits:
-            # Parallel processing with max 32 threads
-            # Use threading backend for I/O-bound filesystem operations
-            # (avoids process spawning overhead and potential worker timeout issues)
-            logger.info(
-                f"Checking {len(new_visits)} new visits for date: {obsdate_utc}"
-            )
-            results = Parallel(
-                n_jobs=min(32, len(new_visits)),
-                backend="threading",  # Use threading instead of multiprocessing for I/O operations
-                verbose=1,
-                timeout=300,  # 5-minute timeout to handle filesystem I/O delays
-            )(delayed(check_visit_date)(visit) for visit in new_visits)
-
-            # Update cache and collect valid visits
-            for visit, date in results:
-                if date is not None:
-                    new_valid_visits.append(visit)
-                    updated_cache[visit] = date
-                else:
-                    # Visit doesn't match date filter, remove from cache if present
-                    updated_cache.pop(visit, None)
-
-            logger.info(
-                f"Found {len(new_valid_visits)} new valid visits out of {len(new_visits)} checked"
-            )
-        else:
-            logger.info("No new visits to check")
-
-        # Combine cached and new valid visits
-        all_valid_visits = cached_valid_visits + new_valid_visits
-
-        # Sort in descending order (newest first) and return as list
-        visit_list = sorted(all_valid_visits, reverse=True)
-        logger.info(
-            f"Total valid visits: {len(visit_list)} (cached: {len(cached_valid_visits)}, new: {len(new_valid_visits)})"
-        )
-
-        return visit_list, updated_cache
-
-    except Exception as e:
-        logger.error(f"Error discovering visits: {e}")
-        logger.warning("Falling back to empty visit list")
+        names = os.listdir(os.path.join(datastore, base_collection))
+    except FileNotFoundError:
+        logger.warning(f"No directory for base collection {base_collection}")
         return [], cached_visits
+    all_visits = [int(name) for name in names if len(name) == 6 and name.isdigit()]
+
+    # Separate cached and new visits
+    cached_valid_visits = []
+    new_visits = []
+
+    for visit in all_visits:
+        if visit in cached_visits:
+            # Check if cached date matches current filter
+            if cached_visits[visit] == obsdate_utc:
+                cached_valid_visits.append(visit)
+                logger.debug(f"Visit {visit} found in cache (date matches)")
+            else:
+                # Date filter changed, need to re-check
+                new_visits.append(visit)
+                logger.debug(
+                    f"Visit {visit} in cache but date changed ({cached_visits[visit]} -> {obsdate_utc})"
+                )
+        else:
+            new_visits.append(visit)
+
+    logger.info(
+        f"Total visits: {len(all_visits)}, cached: {len(cached_valid_visits)}, new: {len(new_visits)}"
+    )
+
+    # Filter new visits by observation date by parsing directory names
+    def check_visit_date(visit):
+        """Check if visit matches the observation date by parsing directory structure
+
+        The data is stored like {datastore}/{base_collection}/{visit}/YYYYMMDDThhmmssZ
+        We can extract the date directly from the timestamp directory name instead
+        of calling Butler, which is much faster (~100x speedup).
+        """
+        try:
+            visit_path = os.path.join(datastore, base_collection, str(visit))
+
+            # List subdirectories (timestamp directories like "20250521T111558Z")
+            if not os.path.exists(visit_path):
+                logger.debug(f"Visit path does not exist: {visit_path}")
+                return (visit, None)
+
+            # List subdirectories matching timestamp pattern (YYYYMMDDThhmmssZ)
+            # Filter upfront to only include valid timestamp directories
+            subdirs = [
+                d
+                for d in os.listdir(visit_path)
+                if (
+                    os.path.isdir(os.path.join(visit_path, d))
+                    and not d.startswith(".")  # Exclude hidden directories
+                    and not d.endswith(".dmQa")  # Skip QA directories
+                    and len(d) >= 15  # Full format is YYYYMMDDThhmmssZ (16 chars)
+                    and d[8] == "T"  # T at position 8
+                    and d[:8].isdigit()  # YYYYMMDD is numeric
+                    and d[9:15].isdigit()  # hhmmss is numeric
+                )
+            ]
+
+            if not subdirs:
+                logger.debug(f"No timestamp directories found in {visit_path}")
+                return (visit, None)
+
+            # Sort subdirectories to ensure deterministic selection
+            # Use the most recent timestamp (last alphabetically)
+            subdirs.sort()
+            timestamp_dir = subdirs[-1]
+
+            # Parse date from timestamp (format: YYYYMMDDThhmmssZ)
+            # Extract YYYY-MM-DD from YYYYMMDDThhmmssZ
+            # Use direct string slicing for maximum performance (~100x faster than datetime.strptime)
+            date_str = timestamp_dir[:8]  # YYYYMMDD
+            # Convert to YYYY-MM-DD format
+            obstime = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
+            logger.debug(
+                f"Visit {visit} observation date: {obstime} (from {timestamp_dir})"
+            )
+
+            if obstime == obsdate_utc:
+                logger.debug(f"Visit {visit} date {obstime} matches {obsdate_utc}")
+                return (visit, obsdate_utc)
+
+            return (visit, None)
+        except Exception as e:
+            logger.warning(f"Failed to check visit {visit}: {e}")
+            return (visit, None)
+
+    # Only check new visits if there are any
+    new_valid_visits = []
+    updated_cache = cached_visits.copy()
+
+    if new_visits:
+        # Parallel processing with max 32 threads
+        # Use threading backend for I/O-bound filesystem operations
+        # (avoids process spawning overhead and potential worker timeout issues)
+        logger.info(
+            f"Checking {len(new_visits)} new visits for date: {obsdate_utc}"
+        )
+        results = Parallel(
+            n_jobs=min(32, len(new_visits)),
+            backend="threading",  # Use threading instead of multiprocessing for I/O operations
+            verbose=1,
+            timeout=300,  # 5-minute timeout to handle filesystem I/O delays
+        )(delayed(check_visit_date)(visit) for visit in new_visits)
+
+        # Update cache and collect valid visits
+        for visit, date in results:
+            if date is not None:
+                new_valid_visits.append(visit)
+                updated_cache[visit] = date
+            else:
+                # Visit doesn't match date filter, remove from cache if present
+                updated_cache.pop(visit, None)
+
+        logger.info(
+            f"Found {len(new_valid_visits)} new valid visits out of {len(new_visits)} checked"
+        )
+    else:
+        logger.info("No new visits to check")
+
+    # Combine cached and new valid visits
+    all_valid_visits = cached_valid_visits + new_valid_visits
+
+    # Sort in descending order (newest first) and return as list
+    visit_list = sorted(all_valid_visits, reverse=True)
+    logger.info(
+        f"Total valid visits: {len(visit_list)} (cached: {len(cached_valid_visits)}, new: {len(new_valid_visits)})"
+    )
+
+    return visit_list, updated_cache
 
 
-def load_visit_data(
-    datastore: str, base_collection: str, visit: int, butler_cache: dict | None = None
-):
+def load_visit_data(datastore: str, base_collection: str, visit: int):
     """Load visit data and create bidirectional mapping between OB Code and Fiber ID
 
     Parameters
@@ -441,10 +373,6 @@ def load_visit_data(
         Base collection name
     visit : int
         Visit number
-    butler_cache : dict, optional
-        Dictionary for caching Butler instances. Key format: (datastore, collection, visit).
-        If None, no caching is performed.
-        Default is None.
 
     Returns
     -------
@@ -455,7 +383,7 @@ def load_visit_data(
     fiber_to_obcode_dict : dict
         Mapping from fiber IDs to OB codes
     """
-    b = get_butler_cached(datastore, base_collection, visit, butler_cache)
+    b = get_butler(datastore, base_collection, visit)
     pfsConfig = b.get("pfsConfig", visit=visit)
 
     # Create bidirectional mappings
@@ -1285,12 +1213,15 @@ class Spectra1DPlot:
         Mask bits excluding a pixel from binning
     visit : int
         Visit number
+    skipped_fiber_ids : list of int
+        Requested fibers that pfsMerged has no spectrum for
     """
 
     figure: bokeh_figure
     traces: list[FiberTrace]
     mask_flags: int
     visit: int
+    skipped_fiber_ids: list[int]
 
     def apply_binning(self, bin_size: int) -> None:
         """Rebin every line and band and show the bin size in the title
@@ -1342,7 +1273,9 @@ def build_1d_bokeh_figure_single_visit(
     visit : int
         Visit number
     fiber_ids : list of int
-        Fiber IDs to display
+        Fiber IDs to display. A fiber without a spectrum in pfsMerged (for
+        example an engineering fiber) is skipped and listed in
+        ``skipped_fiber_ids`` of the result.
     ylim : tuple of float, optional
         Y-axis limits as (ymin, ymax). If None (default), automatically
         calculates limits from the raw (unbinned) pixels using a
@@ -1354,10 +1287,24 @@ def build_1d_bokeh_figure_single_visit(
     -------
     Spectra1DPlot
         Figure plus per-fiber data; call ``apply_binning`` to rebin it
+
+    Raises
+    ------
+    ValueError
+        If pfsMerged has no spectrum for any of ``fiber_ids``
     """
     b = get_butler(datastore, base_collection, visit)
     pfsConfig = b.get("pfsConfig", visit=visit)
     pfsMerged = b.get("pfsMerged", visit=visit)
+
+    with_spectrum = {int(fid) for fid in pfsMerged.fiberId}
+    skipped_fiber_ids = [fid for fid in fiber_ids if fid not in with_spectrum]
+    fiber_ids = [fid for fid in fiber_ids if fid in with_spectrum]
+    if not fiber_ids:
+        raise ValueError(
+            f"None of the {len(skipped_fiber_ids)} selected fibers has a spectrum "
+            f"in pfsMerged of visit {visit}"
+        )
 
     # Get mask flags for bad pixel identification
     # Following the original notebook approach: exclude NO_DATA, SAT, BAD, CR pixels
@@ -1499,7 +1446,13 @@ def build_1d_bokeh_figure_single_visit(
     p.y_range.start = ylim[0]
     p.y_range.end = ylim[1]
 
-    plot = Spectra1DPlot(figure=p, traces=traces, mask_flags=mask_flags, visit=visit)
+    plot = Spectra1DPlot(
+        figure=p,
+        traces=traces,
+        mask_flags=mask_flags,
+        visit=visit,
+        skipped_fiber_ids=skipped_fiber_ids,
+    )
     plot.apply_binning(bin_size)
     return plot
 
@@ -1539,175 +1492,158 @@ def build_1d_spectra_as_image(
 
     Returns
     -------
-    hv.DynamicMap or hv.Image
+    hv.DynamicMap
         DynamicMap that resamples the full-resolution image to the visible window
         and frame size (``screen_resolution``). Zoomed out, each screen row
         shows one real fiber of the several under it: ``fiberId`` names that
         fiber and ``flux`` is the mean of its pixels along wavelength only.
-        Zoomed in to one row per fiber or closer, every fiber is shown. An
-        ``hv.Image`` placeholder is returned on error.
+        Zoomed in to one row per fiber or closer, every fiber is shown.
     """
-    try:
-        b = get_butler(datastore, base_collection, visit)
-        pfsConfig = b.get("pfsConfig", visit=visit)
-        pfsMerged = b.get("pfsMerged", visit=visit)
+    b = get_butler(datastore, base_collection, visit)
+    pfsConfig = b.get("pfsConfig", visit=visit)
+    pfsMerged = b.get("pfsMerged", visit=visit)
 
-        # Always use all fibers (ignore fiber_ids parameter for this visualization)
-        # This ensures complete overview of all spectra
-        flux_array = pfsMerged.flux
-        wavelength_array = pfsMerged.wavelength
-        fiber_id_array = pfsMerged.fiberId
+    # Always use all fibers (ignore fiber_ids parameter for this visualization)
+    # This ensures complete overview of all spectra
+    flux_array = pfsMerged.flux
+    wavelength_array = pfsMerged.wavelength
+    fiber_id_array = pfsMerged.fiberId
 
-        n_fibers = len(fiber_id_array)
+    n_fibers = len(fiber_id_array)
 
-        logger.info(f"Creating 1D spectra image for {n_fibers} fibers")
-        logger.info(f"Flux array shape: {flux_array.shape}")
+    logger.info(f"Creating 1D spectra image for {n_fibers} fibers")
+    logger.info(f"Flux array shape: {flux_array.shape}")
+    logger.info(
+        f"Flux range (raw): [{flux_array.min():.2f}, {flux_array.max():.2f}]"
+    )
+
+    # Get wavelength range from the middle fiber (similar to showAllSpectraAsImage)
+    ibar = n_fibers // 2
+    lam0, lam1 = wavelength_array[ibar][0], wavelength_array[ibar][-1]
+
+    logger.info(f"Wavelength range: {lam0:.2f} - {lam1:.2f} nm")
+
+    flux_float = flux_array.astype(np.float32)
+    stats = compute_display_stats(flux_float)
+    flux_float = flux_float[:, uniform_wavelength_columns(wavelength_array[ibar])]
+    n_wavelength = flux_float.shape[1]
+
+    # Check if fiberId is continuous
+    fid_min = fiber_id_array.min()
+    fid_max = fiber_id_array.max()
+    n_expected = fid_max - fid_min + 1
+    is_continuous = n_fibers == n_expected
+    logger.info(
+        f"FiberId range: {fid_min} - {fid_max} (n={n_fibers}, expected={n_expected}, continuous={is_continuous})"
+    )
+
+    # Sample some fiberIds to check for gaps
+    if n_fibers >= 10:
         logger.info(
-            f"Flux range (raw): [{flux_array.min():.2f}, {flux_array.max():.2f}]"
+            f"Sample fiberIds: {fiber_id_array[:5].tolist()} ... {fiber_id_array[-5:].tolist()}"
         )
 
-        # Get wavelength range from the middle fiber (similar to showAllSpectraAsImage)
-        ibar = n_fibers // 2
-        lam0, lam1 = wavelength_array[ibar][0], wavelength_array[ibar][-1]
+    # Calculate pixel size for proper centering
+    wavelength_step = (
+        (lam1 - lam0) / (n_wavelength - 1) if n_wavelength > 1 else 1.0
+    )
+    # FiberId: spacing is 1 (consecutive integers)
+    fid_step = 1.0
 
-        logger.info(f"Wavelength range: {lam0:.2f} - {lam1:.2f} nm")
+    logger.info(
+        f"Creating full resolution image: {n_fibers} fibers × {n_wavelength} wavelengths = {n_fibers * n_wavelength} pixels"
+    )
+    logger.info(
+        f"Pixel sizes: wavelength_step={wavelength_step:.3f} nm, fiberId_step={fid_step}"
+    )
 
-        flux_float = flux_array.astype(np.float32)
-        stats = compute_display_stats(flux_float)
-        flux_float = flux_float[:, uniform_wavelength_columns(wavelength_array[ibar])]
-        n_wavelength = flux_float.shape[1]
+    # Flip array vertically so row 0 is at the bottom, like the 2D images
+    flipped_flux = np.flipud(flux_float)
 
-        # Check if fiberId is continuous
-        fid_min = fiber_id_array.min()
-        fid_max = fiber_id_array.max()
-        n_expected = fid_max - fid_min + 1
-        is_continuous = n_fibers == n_expected
-        logger.info(
-            f"FiberId range: {fid_min} - {fid_max} (n={n_fibers}, expected={n_expected}, continuous={is_continuous})"
+    # fiberId lookup array for the hover tool: each row holds its fiberId
+    flipped_fiber_ids = np.flipud(fiber_id_array)
+    fiber_id_2d = np.tile(flipped_fiber_ids[:, np.newaxis], (1, n_wavelength))
+
+    # Stack flux and fiberId along a new axis for multiple vdims
+    combined_data = np.stack(
+        [flipped_flux, fiber_id_2d.astype(np.float32)], axis=-1
+    )
+
+    # Create HoloViews Image with wavelength and fiber index coordinates
+    # bounds = (left, bottom, right, top) in data coordinates
+    # NOTE: fiberIds are not continuous (has gaps), so Y-axis uses fiber INDEX (0 to n-1)
+    # Similar to showAllSpectraAsImage: extent=(lam0, lam1, -0.5, n-1+0.5)
+    # X-axis: wavelength (lam0 to lam1) with half-pixel extension for accuracy
+    # Y-axis: fiber index (0 to n-1) with half-pixel extension
+    img = hv.Image(
+        combined_data,
+        bounds=(
+            lam0 - wavelength_step / 2,
+            -0.5,  # Fiber index starts at 0
+            lam1 + wavelength_step / 2,
+            n_fibers - 0.5,  # Fiber index ends at n-1
+        ),
+        kdims=["wavelength", "fiber_index"],
+        vdims=["flux", "fiberId"],
+    )
+
+    # Calculate plot dimensions
+    plot_width = 1000  # Reduced from 1400 for better layout
+    plot_height = max(200, min(500, int(n_fibers * 0.25)))
+
+    logger.info(
+        f"Created image: {n_fibers} fibers × {n_wavelength} wavelengths, plot size {plot_width}x{plot_height}"
+    )
+
+    hooks = [refresh_on_doubletap] + (
+        [_color_mapper_hook(on_mapper, "1d_image", stats)]
+        if on_mapper is not None
+        else []
+    )
+
+    view = screen_resolution(
+        img, lookup_vdims=("fiberId",), sampled_kdims=("fiber_index",)
+    )
+
+    # Apply options with hover_tooltips
+    # NOTE: data_aspect=1.0 causes rendering issues with large non-square arrays
+    # For 2D detector images (4k×4k square), data_aspect=1.0 works fine
+    # For 1D spectra image (2604×11501 landscape), it prevents rendering
+    view = view.opts(
+        hv.opts.Image(
+            cmap="cividis",
+            clim=display_limits(stats, range_mode),
+            colorbar=False,
+            hooks=hooks,
+            tools=[
+                "hover",
+                "box_zoom",
+                "wheel_zoom",
+                "pan",
+                "undo",
+                "redo",
+                "reset",
+                "save",
+            ],
+            active_tools=["box_zoom"],
+            default_tools=[],
+            frame_width=plot_width,
+            frame_height=plot_height,
+            # data_aspect removed - causes white screen with large landscape arrays
+            xlabel="Wavelength (nm)",
+            ylabel="Fiber Index",  # 0-based index, not fiberId (has gaps)
+            title=f"1D Spectra as Image - Visit {visit} ({n_fibers} fibers, fiberIds {fid_min}-{fid_max})",
+            toolbar="above",
+            axiswise=True,  # Disable axis linking
+            framewise=True,  # Each frame is independent
+            hover_tooltips=[
+                ("Wavelength", "$x{0.1f} nm"),
+                ("Fiber Index", "$y{int}"),
+                ("Fiber ID", "@fiberId"),
+                ("Flux", "@flux{0.2f}"),
+            ],
         )
+    )
 
-        # Sample some fiberIds to check for gaps
-        if n_fibers >= 10:
-            logger.info(
-                f"Sample fiberIds: {fiber_id_array[:5].tolist()} ... {fiber_id_array[-5:].tolist()}"
-            )
-
-        # Calculate pixel size for proper centering
-        wavelength_step = (
-            (lam1 - lam0) / (n_wavelength - 1) if n_wavelength > 1 else 1.0
-        )
-        # FiberId: spacing is 1 (consecutive integers)
-        fid_step = 1.0
-
-        logger.info(
-            f"Creating full resolution image: {n_fibers} fibers × {n_wavelength} wavelengths = {n_fibers * n_wavelength} pixels"
-        )
-        logger.info(
-            f"Pixel sizes: wavelength_step={wavelength_step:.3f} nm, fiberId_step={fid_step}"
-        )
-
-        # Flip array vertically so row 0 is at the bottom, like the 2D images
-        flipped_flux = np.flipud(flux_float)
-
-        # fiberId lookup array for the hover tool: each row holds its fiberId
-        flipped_fiber_ids = np.flipud(fiber_id_array)
-        fiber_id_2d = np.tile(flipped_fiber_ids[:, np.newaxis], (1, n_wavelength))
-
-        # Stack flux and fiberId along a new axis for multiple vdims
-        combined_data = np.stack(
-            [flipped_flux, fiber_id_2d.astype(np.float32)], axis=-1
-        )
-
-        # Create HoloViews Image with wavelength and fiber index coordinates
-        # bounds = (left, bottom, right, top) in data coordinates
-        # NOTE: fiberIds are not continuous (has gaps), so Y-axis uses fiber INDEX (0 to n-1)
-        # Similar to showAllSpectraAsImage: extent=(lam0, lam1, -0.5, n-1+0.5)
-        # X-axis: wavelength (lam0 to lam1) with half-pixel extension for accuracy
-        # Y-axis: fiber index (0 to n-1) with half-pixel extension
-        img = hv.Image(
-            combined_data,
-            bounds=(
-                lam0 - wavelength_step / 2,
-                -0.5,  # Fiber index starts at 0
-                lam1 + wavelength_step / 2,
-                n_fibers - 0.5,  # Fiber index ends at n-1
-            ),
-            kdims=["wavelength", "fiber_index"],
-            vdims=["flux", "fiberId"],
-        )
-
-        # Calculate plot dimensions
-        plot_width = 1000  # Reduced from 1400 for better layout
-        plot_height = max(200, min(500, int(n_fibers * 0.25)))
-
-        logger.info(
-            f"Created image: {n_fibers} fibers × {n_wavelength} wavelengths, plot size {plot_width}x{plot_height}"
-        )
-
-        hooks = [refresh_on_doubletap] + (
-            [_color_mapper_hook(on_mapper, "1d_image", stats)]
-            if on_mapper is not None
-            else []
-        )
-
-        view = screen_resolution(
-            img, lookup_vdims=("fiberId",), sampled_kdims=("fiber_index",)
-        )
-
-        # Apply options with hover_tooltips
-        # NOTE: data_aspect=1.0 causes rendering issues with large non-square arrays
-        # For 2D detector images (4k×4k square), data_aspect=1.0 works fine
-        # For 1D spectra image (2604×11501 landscape), it prevents rendering
-        view = view.opts(
-            hv.opts.Image(
-                cmap="cividis",
-                clim=display_limits(stats, range_mode),
-                colorbar=False,
-                hooks=hooks,
-                tools=[
-                    "hover",
-                    "box_zoom",
-                    "wheel_zoom",
-                    "pan",
-                    "undo",
-                    "redo",
-                    "reset",
-                    "save",
-                ],
-                active_tools=["box_zoom"],
-                default_tools=[],
-                frame_width=plot_width,
-                frame_height=plot_height,
-                # data_aspect removed - causes white screen with large landscape arrays
-                xlabel="Wavelength (nm)",
-                ylabel="Fiber Index",  # 0-based index, not fiberId (has gaps)
-                title=f"1D Spectra as Image - Visit {visit} ({n_fibers} fibers, fiberIds {fid_min}-{fid_max})",
-                toolbar="above",
-                axiswise=True,  # Disable axis linking
-                framewise=True,  # Each frame is independent
-                hover_tooltips=[
-                    ("Wavelength", "$x{0.1f} nm"),
-                    ("Fiber Index", "$y{int}"),
-                    ("Fiber ID", "@fiberId"),
-                    ("Flux", "@flux{0.2f}"),
-                ],
-            )
-        )
-
-        logger.info("1D spectra image created successfully")
-        return view
-
-    except Exception as e:
-        error_msg = str(e)
-        logger.error(f"Failed to create 1D spectra image: {error_msg}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-
-        # Create simple error placeholder
-        dummy = np.ones((100, 100))
-        img = hv.Image(dummy, bounds=(0, 0, 100, 100))
-        img.opts(
-            title=f"Error: {error_msg}",
-            frame_width=800,
-            frame_height=400,
-        )
-        return img
+    logger.info("1D spectra image created successfully")
+    return view
