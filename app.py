@@ -1103,7 +1103,7 @@ def plot_1d_image_callback(event=None):
 
     Notes
     -----
-    Displays all fibers if none selected.
+    Always displays all fibers; the fiber selection is not used.
     Automatically switches to 1D Image tab after successful creation.
     """
     start_time = time.time()
@@ -1118,7 +1118,6 @@ def plot_1d_image_callback(event=None):
     toggle_buttons(disabled=True, include_load=True)
 
     visit = state["loaded_visit"].visit
-    fibers = fibers_mc.value if fibers_mc.value else None
     range_mode = range_1d_image_sel.value
 
     try:
@@ -1137,7 +1136,6 @@ def plot_1d_image_callback(event=None):
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
-            fiber_ids=fibers,
             range_mode=range_mode,
             on_mapper=make_mapper_registrar("1d_image"),
         )
@@ -1153,10 +1151,9 @@ def plot_1d_image_callback(event=None):
         status_text.object = f"**1D spectra image created for visit {visit}**"
         pn.state.notifications.success("1D spectra image created", duration=2000)
 
-        fiber_info = f"{len(fibers)} selected" if fibers else "all fibers"
         log_md.object = f"""**1D spectra image created**
 - visit: {visit}
-- fibers: {fiber_info}
+- fibers: all fibers
 - display range: {range_mode}
 """
     except Exception as e:

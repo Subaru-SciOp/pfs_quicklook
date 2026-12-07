@@ -1300,7 +1300,6 @@ def build_1d_spectra_as_image(
     datastore: str,
     base_collection: str,
     visit: int,
-    fiber_ids=None,
     range_mode: str = DEFAULT_DISPLAY_RANGE,
     on_mapper=None,
 ):
@@ -1320,8 +1319,6 @@ def build_1d_spectra_as_image(
         Base collection name
     visit : int
         Visit number
-    fiber_ids : list of int, optional
-        Fiber IDs to display. If None, displays all fibers in pfsMerged.
     range_mode : str, optional
         Initial display range mode (see ``display_range.DISPLAY_RANGE_MODES``)
     on_mapper : callable, optional
@@ -1338,11 +1335,8 @@ def build_1d_spectra_as_image(
         Zoomed in to one row per fiber or closer, every fiber is shown.
     """
     b = get_butler(datastore, base_collection, visit)
-    pfsConfig = b.get("pfsConfig", visit=visit)
     pfsMerged = b.get("pfsMerged", visit=visit)
 
-    # Always use all fibers (ignore fiber_ids parameter for this visualization)
-    # This ensures complete overview of all spectra
     flux_array = pfsMerged.flux
     wavelength_array = pfsMerged.wavelength
     fiber_id_array = pfsMerged.fiberId
@@ -1366,20 +1360,8 @@ def build_1d_spectra_as_image(
     flux_float = flux_float[:, uniform_wavelength_columns(wavelength_array[ibar])]
     n_wavelength = flux_float.shape[1]
 
-    # Check if fiberId is continuous
     fid_min = fiber_id_array.min()
     fid_max = fiber_id_array.max()
-    n_expected = fid_max - fid_min + 1
-    is_continuous = n_fibers == n_expected
-    logger.info(
-        f"FiberId range: {fid_min} - {fid_max} (n={n_fibers}, expected={n_expected}, continuous={is_continuous})"
-    )
-
-    # Sample some fiberIds to check for gaps
-    if n_fibers >= 10:
-        logger.info(
-            f"Sample fiberIds: {fiber_id_array[:5].tolist()} ... {fiber_id_array[-5:].tolist()}"
-        )
 
     # Calculate pixel size for proper centering
     wavelength_step = (
