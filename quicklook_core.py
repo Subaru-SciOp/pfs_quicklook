@@ -1038,6 +1038,7 @@ def build_1d_bokeh_figure_single_visit(
     datastore: str,
     base_collection: str,
     visit: int,
+    pfsConfig,
     fiber_ids,
     bin_size: int = 1,
 ) -> Spectra1DPlot:
@@ -1054,6 +1055,8 @@ def build_1d_bokeh_figure_single_visit(
         Base collection name
     visit : int
         Visit number
+    pfsConfig : pfs.datamodel.PfsConfig
+        pfsConfig of the visit, for the object ID and OB code of each fiber
     fiber_ids : list of int
         Fiber IDs to display. A fiber without a spectrum in pfsMerged (for
         example an engineering fiber) is skipped and listed in
@@ -1074,7 +1077,6 @@ def build_1d_bokeh_figure_single_visit(
         If pfsMerged has no spectrum for any of ``fiber_ids``
     """
     b = get_butler(datastore, base_collection, visit)
-    pfsConfig = b.get("pfsConfig", visit=visit)
     pfsMerged = b.get("pfsMerged", visit=visit)
 
     with_spectrum = {int(fid) for fid in pfsMerged.fiberId}

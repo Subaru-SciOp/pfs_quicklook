@@ -71,11 +71,13 @@ class FakePfsMerged:
 
 
 class FakeButler:
-    def __init__(self, visit, unreadable):
+    def __init__(self, visit, unreadable, read):
         self.visit = visit
         self.unreadable = unreadable
+        self.read = read
 
     def get(self, name, *args, **kwargs):
+        self.read.append(name)
         if self.visit in self.unreadable:
             raise LookupError(f"{name} of visit {self.visit} cannot be read")
         return {"pfsConfig": FakePfsConfig, "pfsMerged": FakePfsMerged}[name]()
@@ -94,10 +96,10 @@ class RecordedToasts:
 
 @pytest.fixture
 def butlers(monkeypatch):
-    fake = SimpleNamespace(built=[], unreadable=set())
+    fake = SimpleNamespace(built=[], unreadable=set(), read=[])
 
     def fake_get_butler(datastore, base_collection, visit):
-        butler = FakeButler(visit, fake.unreadable)
+        butler = FakeButler(visit, fake.unreadable, fake.read)
         fake.built.append(weakref.ref(butler))
         return butler
 
@@ -273,12 +275,27 @@ def test_1d_spectra_plots_the_fibers_that_have_a_spectrum(app):
     figure = app.ns["pane_1d"].objects[-1].object
     assert [item.label.value for item in figure.legend.items] == ["fid=2"]
     assert [kind for kind, _ in app.toasts[-2:]] == ["warning", "success"]
-    assert "1" in app.toasts[-2][1]
+    assert app.toasts[-2] == (
+        "warning",
+        "No spectrum in pfsMerged, not plotted: fiber 1",
+    )
+
+
+def test_1d_spectra_reads_only_pfsmerged_from_the_butler(app, butlers):
+    load(app, VISIT)
+    select_fibers(app, [2])
+    butlers.read.clear()
+
+    app.ns["plot_1d_callback"]()
+
+    assert butlers.read == ["pfsMerged"]
 
 
 def test_1d_spectra_fails_when_no_selected_fiber_has_a_spectrum(butlers):
     with pytest.raises(ValueError):
-        qc.build_1d_bokeh_figure_single_visit("datastore", BASE, VISIT, [1])
+        qc.build_1d_bokeh_figure_single_visit(
+            "datastore", BASE, VISIT, FakePfsConfig(), [1]
+        )
 
 
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
@@ -404,20 +421,25 @@ def test_a_refresh_does_not_start_while_a_discovery_runs(app, tmp_path, monkeypa
     assert app.toasts == [("info", "Updating visit list...")]
 
 
-def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
+def test_a_discovery_that_outlives_its_session_raises_nothing(app):
+    # Nothing runs next-tick callbacks on a document without a session, so
+    # this cannot tell whether the result was handed over. It only proves
+    # that scheduling on the destroyed document raises nothing.
     def session(event):
         pass
 
     ended = Document()
     ended.on_change(session)
     ended.destroy(session)
-    delivered = []
 
     app.ns["discover_visits_in_thread"](
-        ended, lambda *config: [VISIT], delivered.append, "datastore", BASE, DATE
+        ended,
+        lambda *config: [VISIT],
+        lambda visits, error: None,
+        "datastore",
+        BASE,
+        DATE,
     )
-
-    assert delivered == []
 
 
 MISSING = "missing"

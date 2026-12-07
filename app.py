@@ -653,7 +653,7 @@ def load_data_callback(event=None):
     except Exception as e:
         elapsed_time = time.time() - start_time
         pn.state.notifications.error(f"Failed to load visit data: {e}", duration=5000)
-        logger.error(f"Load Visit failed after {elapsed_time:.2f} seconds: {e}")
+        logger.exception(f"Load Visit failed after {elapsed_time:.2f} seconds: {e}")
         status_text.object = "**Error loading data**"
         clear_loaded_visit()
     finally:
@@ -932,7 +932,7 @@ def plot_2d_callback(event=None):
         error_pane = pn.pane.Markdown(f"**Error:** {e}")
         pane_2d.objects = [error_pane]
         pn.state.notifications.error(f"Failed to show 2D image: {e}", duration=5000)
-        logger.error(f"Failed to show 2D image: {e}")
+        logger.exception(f"Failed to show 2D image: {e}")
         status_text.object = "**Error creating 2D plot**"
     finally:
         toggle_buttons(disabled=False, include_load=True)
@@ -1014,6 +1014,7 @@ def plot_1d_callback(event=None):
             datastore=datastore,
             base_collection=base_collection,
             visit=visit,
+            pfsConfig=state["loaded_visit"].pfsConfig,
             fiber_ids=fibers,
             bin_size=bin_size,
         )
@@ -1046,7 +1047,7 @@ def plot_1d_callback(event=None):
         error_pane = pn.pane.Markdown(f"**Error:** {e}")
         pane_1d.objects = [error_pane]
         pn.state.notifications.error(f"Failed to show 1D spectra: {e}", duration=5000)
-        logger.error(f"Failed to show 1D spectra: {e}")
+        logger.exception(f"Failed to show 1D spectra: {e}")
         status_text.object = "**Error creating 1D plot**"
     finally:
         toggle_buttons(disabled=False, include_load=True)
@@ -1150,7 +1151,7 @@ def plot_1d_image_callback(event=None):
         pn.state.notifications.error(
             f"Failed to create 1D spectra image: {e}", duration=5000
         )
-        logger.error(f"Failed to create 1D spectra image: {e}")
+        logger.exception(f"Failed to create 1D spectra image: {e}")
         status_text.object = "**Error creating 1D spectra image**"
     finally:
         toggle_buttons(disabled=False, include_load=True)
