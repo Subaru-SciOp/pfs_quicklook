@@ -476,6 +476,7 @@ def test_a_discovery_that_outlives_its_session_hands_nothing_over(app):
 
 
 MISSING = "missing"
+NOT_RNM = "Red, NIR, Medium-Red arm(s) not available for this visit"
 
 
 def arm_result(spectrograph, arm, problem=None):
@@ -590,7 +591,10 @@ def test_2d_images_report_an_arm_that_failed_below_the_other_arms(app, monkeypat
     }
 
 
-def test_2d_images_leave_out_a_spectrograph_without_any_image(app, monkeypatch):
+@pytest.mark.xfail(strict=True, reason="#130")
+def test_2d_images_show_the_errors_of_a_spectrograph_without_any_image(
+    app, monkeypatch
+):
     requested = show_2d(
         app,
         monkeypatch,
@@ -601,9 +605,50 @@ def test_2d_images_leave_out_a_spectrograph_without_any_image(app, monkeypatch):
         },
     )
 
-    assert list(shown_2d(app)) == ["SM1"]
-    assert app.toasts == [("success", "2D plot created for 1 spectrograph(s)")]
+    assert shown_2d(app) == {
+        "SM1": (["Blue (b1)"], [f"_Note: {NOT_RNM}_"]),
+        "SM3": ([], [f"_Note: {NOT_RNM}_\n\n_Error loading Blue: disk on fire_"]),
+    }
+    assert app.toasts == [
+        (
+            "warning",
+            "2D plot created for 1 spectrograph(s). Failed: SM3 (see the tabs)",
+        )
+    ]
+    assert app.ns["status_text"].object == (
+        f"**2D plot created for visit {VISIT}. Failed: SM3**"
+    )
     assert requested["spectrographs"] == [1, 2, 3]
+
+
+@pytest.mark.xfail(strict=True, reason="#130")
+def test_2d_images_show_the_errors_when_every_spectrograph_failed(app, monkeypatch):
+    show_2d(
+        app,
+        monkeypatch,
+        {
+            1: {"b": "disk on fire", "r": MISSING, "n": MISSING, "m": MISSING},
+            2: {"b": MISSING, "r": MISSING, "n": MISSING, "m": MISSING},
+            3: {"b": "timeout", "r": "timeout", "n": MISSING, "m": MISSING},
+        },
+    )
+
+    assert shown_2d(app) == {
+        "SM1": ([], [f"_Note: {NOT_RNM}_\n\n_Error loading Blue: disk on fire_"]),
+        "SM3": (
+            [],
+            [
+                "_Note: NIR, Medium-Red arm(s) not available for this visit_\n\n"
+                "_Error loading Blue: timeout_\n\n_Error loading Red: timeout_"
+            ],
+        ),
+    }
+    assert app.ns["pane_2d"].select(pn.widgets.RadioButtonGroup) == []
+    assert app.toasts == [
+        ("error", "Failed to show 2D image: SM1, SM3 (see the tabs)")
+    ]
+    assert app.ns["status_text"].object == "**Error creating 2D plot. Failed: SM1, SM3**"
+    assert app.ns["tabs"].active == 1
 
 
 def test_2d_images_without_any_image_are_an_error(app, monkeypatch):
