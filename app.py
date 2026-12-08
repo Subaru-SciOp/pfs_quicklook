@@ -32,7 +32,16 @@ from quicklook_core import (
     load_visit_data,
     reload_config,
 )
+from target_magnitudes import BANDS
 from version import __version__
+
+MAGNITUDE_TOOLTIPS = {
+    f"mag_{band}": (
+        f"AB magnitude from the pfsConfig flux: {band} band"
+        + {"g": ", or Gaia BP", "r": ", or Gaia G", "i": ", or Gaia RP"}.get(band, "")
+    )
+    for band in BANDS
+}
 
 pn.extension("tabulator", notifications=True, raw_css=[HOVER_TOOLTIP_CSS])
 
@@ -622,19 +631,44 @@ def load_data_callback(event=None):
             selectable="checkbox",
             layout="fit_columns",  # Changed from fit_data_table to fit_columns
             frozen_columns=["fiberId"],  # Freeze fiberId column to ensure visibility
+            # Every column but OB Code has a width, so OB Code takes the rest.
+            # A column without a width shrinks to 40 px on a narrow table
+            # (measured with Panel 1.11.2).
             widths={
                 "fiberId": 90,
-                "spectrograph": 60,
-                "objId": 200,
-                "obCode": 300,
+                "spectrograph": 50,
+                "objId": 172,
+                "ra": 90,
+                "dec": 85,
+                **{f"mag_{band}": 62 for band in BANDS},
+                "catId": 60,
+                "targetType": 85,
+                "fiberStatus": 95,
+                "proposalId": 95,
             },
+            groups={"AB mag": [f"mag_{band}" for band in BANDS]},
             text_align={
                 "fiberId": "center",
                 "spectrograph": "center",
                 "catId": "right",
             },
             formatters={
+                # Bokeh's default integer format is "0,0", which prints 1,368
+                "fiberId": NumberFormatter(format="0"),
                 "catId": NumberFormatter(format="0"),
+                **{
+                    f"mag_{band}": NumberFormatter(format="0.00", nan_format="")
+                    for band in BANDS
+                },
+            },
+            hidden_columns=[
+                f"mag_{band}"
+                for band in BANDS
+                if df_pfsconfig[f"mag_{band}"].isna().all()
+            ],
+            header_tooltips=MAGNITUDE_TOOLTIPS,
+            configuration={
+                "columnDefaults": {"sorterParams": {"alignEmptyValues": "bottom"}}
             },
             titles={
                 "fiberId": "Fiber ID",
@@ -643,6 +677,7 @@ def load_data_callback(event=None):
                 "obCode": "OB Code",
                 "ra": "RA",
                 "dec": "Dec",
+                **{f"mag_{band}": band for band in BANDS},
                 "catId": "Catalog ID",
                 "targetType": "Target Type",
                 "fiberStatus": "Fiber Status",
@@ -657,6 +692,14 @@ def load_data_callback(event=None):
                 },
                 "objId": {"type": "input", "func": "like", "placeholder": "Filter"},
                 "obCode": {"type": "input", "func": "like", "placeholder": "Filter"},
+                **{
+                    f"mag_{band}": {
+                        "type": "number",
+                        "func": "<=",
+                        "placeholder": "<=",
+                    }
+                    for band in BANDS
+                },
                 "catId": {"type": "input", "func": "like", "placeholder": "Filter"},
                 "targetType": {
                     "type": "input",

@@ -35,9 +35,29 @@ DATE = "2026-11-19"
 VISIT, OTHER_VISIT = 100001, 100002
 CONFIG_FIBERS = [1, 2, 3, 4]
 OB_CODES = {1: "eng", 2: "star", 3: "galaxy", 4: "galaxy"}
+# Per fiber: filter names, and the AB magnitude of each slot (total, psf flux)
+FILTERS = {
+    1: [],
+    2: ["g_ps1", "r_ps1"],
+    3: ["g_gaia", "bp_gaia", "rp_gaia"],
+    4: ["i_ps1"],
+}
+TOTAL_MAGS = {1: [], 2: [20.0, 21.0], 3: [np.nan] * 3, 4: [np.nan]}
+PSF_MAGS = {1: [], 2: [np.nan, np.nan], 3: [18.0, 19.0, 17.0], 4: [np.nan]}
+TABLE_MAGS = {
+    1: [np.nan, np.nan, np.nan],
+    2: [20.0, 21.0, np.nan],
+    3: [19.0, 18.0, 17.0],
+    4: [np.nan, np.nan, np.nan],
+}
 MERGED_FIBERS = [2, 3, 4]
 N_PIXELS = 20
 PLOT_BUTTONS = ("btn_plot_2d", "btn_plot_1d", "btn_plot_1d_image")
+
+
+def mag_to_flux(mags):
+    """Flux in nJy of AB magnitudes, NaN for NaN"""
+    return [10 ** ((31.4 - m) / 2.5) for m in mags]
 
 
 class FakePfsConfig:
@@ -59,6 +79,10 @@ class FakePfsConfig:
         self.targetType = np.ones(n, dtype=np.int32)
         self.fiberStatus = np.ones(n, dtype=np.int32)
         self.proposalId = np.array(["S26B-000"] * n)
+        self.filterNames = [FILTERS[f] for f in fiber_ids]
+        self.totalFlux = [mag_to_flux(TOTAL_MAGS[f]) for f in fiber_ids]
+        self.psfFlux = [mag_to_flux(PSF_MAGS[f]) for f in fiber_ids]
+        self.fiberFlux = [[np.nan] * len(FILTERS[f]) for f in fiber_ids]
 
     def select(self, fiberId):
         return FakePfsConfig([f for f in self.fiberId if f == fiberId])
@@ -176,6 +200,63 @@ def test_load_visit_offers_the_fibers_of_the_visit(app):
     load(app, VISIT)
 
     assert app.ns["fibers_mc"].options == CONFIG_FIBERS
+
+
+def test_target_table_shows_the_magnitudes_and_hides_the_empty_bands(app):
+    load(app, VISIT)
+
+    table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+
+    shown = table.value.set_index("fiberId")
+    for fiber, mags in TABLE_MAGS.items():
+        assert shown.loc[fiber, ["mag_g", "mag_r", "mag_i"]].to_numpy(
+            dtype=float
+        ) == pytest.approx(mags, nan_ok=True)
+    assert shown[["mag_z", "mag_y"]].isna().all().all()
+    assert table.titles["mag_g"] == "g"
+    assert table.groups == {"AB mag": [f"mag_{b}" for b in "grizy"]}
+    assert sorted(table.hidden_columns) == ["mag_y", "mag_z"]
+
+
+def test_target_table_prints_the_fiber_id_without_a_thousands_separator(app):
+    load(app, VISIT)
+
+    table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+
+    assert table.formatters["fiberId"].format == "0"
+
+
+def test_magnitude_columns_filter_by_limit_and_keep_empty_cells_last(app):
+    load(app, VISIT)
+
+    table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+    sent = table.get_root()  # the model that goes to the browser
+
+    assert sent.configuration["columnDefaults"]["sorterParams"] == {
+        "alignEmptyValues": "bottom"
+    }
+    group = next(c for c in sent.configuration["columns"] if c.get("title") == "AB mag")
+    assert [c["field"] for c in group["columns"]] == [f"mag_{b}" for b in "grizy"]
+    for column in group["columns"]:
+        assert column["headerFilter"] == "number"
+        assert column["headerFilterFunc"] == "<="
+    assert all(table.formatters[f"mag_{b}"].nan_format == "" for b in "grizy")
+
+
+def test_names_with_no_band_are_logged_once_per_frame():
+    from loguru import logger
+
+    config = FakePfsConfig()
+    config.filterNames = [["u_sdss", "none"], ["u_sdss"], ["nan"], []]
+    messages = []
+    sink = logger.add(messages.append, level="WARNING")
+    try:
+        frame = qc.create_pfsconfig_dataframe(config)
+    finally:
+        logger.remove(sink)
+
+    assert len(messages) == 1 and "u_sdss" in messages[0]
+    assert frame[[f"mag_{b}" for b in "grizy"]].isna().all().all()
 
 
 def selection(app):

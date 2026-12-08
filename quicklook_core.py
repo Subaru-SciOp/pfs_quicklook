@@ -34,6 +34,7 @@ from fiber_marks import FiberTraces, mark_lines, row_marks, thin_traces
 from loguru import logger
 from screen_resolution import refresh_on_doubletap, screen_resolution
 from spectrum_binning import bin_spectrum, error_band_patch, uniform_wavelength_columns
+from target_magnitudes import BANDS, FLUX_FIELDS, build_magnitude_table
 
 # Configure logger with INFO level
 logger.remove()  # Remove default handler
@@ -380,7 +381,8 @@ def create_pfsconfig_dataframe(pfs_config):
     -------
     pd.DataFrame
         DataFrame with columns: fiberId, spectrograph, objId, obCode, ra, dec,
-        catId, targetType, fiberStatus, proposalId.
+        mag_g, mag_r, mag_i, mag_z, mag_y, catId, targetType, fiberStatus,
+        proposalId.
         Sorted by fiberId for easier navigation.
 
     Notes
@@ -389,6 +391,12 @@ def create_pfsconfig_dataframe(pfs_config):
     - Bytes-type fields (obCode, proposalId) are decoded to UTF-8 strings
     - Large integers (objId) are converted to strings for Bokeh compatibility
     - Spectrograph ID is derived from fiberId using pfs.utils.fiberids.FiberIds
+    - The mag_* columns are float64 AB magnitudes. All five are always present,
+      with NaN where the fiber has no magnitude in that band. They come from
+      the flux fields and the filterNames of pfsConfig, see
+      ``target_magnitudes``
+    - Filter names that have no band (for example ``u_sdss``) are logged once
+      as one warning
     - DataFrame is sorted by fiberId in ascending order
     """
     # Get spectrograph ID mapping from fiber ID
@@ -398,6 +406,14 @@ def create_pfsconfig_dataframe(pfs_config):
     # FiberIds().fiberId is the full list of fiber IDs (1-2604)
     # FiberIds().spectrographId is the corresponding spectrograph ID (1-4)
     fiberid_to_spectrograph = dict(zip(gfm.fiberId, gfm.spectrographId))
+
+    fluxes = {field: getattr(pfs_config, field) for field in FLUX_FIELDS}
+    magnitudes, unmapped = build_magnitude_table(pfs_config.filterNames, fluxes)
+    if unmapped:
+        logger.warning(
+            "Filter names with no band, left out of the magnitude columns: "
+            f"{sorted(unmapped)}"
+        )
 
     data = {
         "fiberId": pfs_config.fiberId.astype(np.int32),
@@ -413,6 +429,7 @@ def create_pfsconfig_dataframe(pfs_config):
         ],
         "ra": pfs_config.ra.astype(np.float64),
         "dec": pfs_config.dec.astype(np.float64),
+        **{f"mag_{band}": magnitudes[band] for band in BANDS},
         "catId": pfs_config.catId.astype(np.int32),
         "targetType": [TargetType(tt).name for tt in pfs_config.targetType],
         "fiberStatus": [FiberStatus(fs).name for fs in pfs_config.fiberStatus],
