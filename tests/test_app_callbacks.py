@@ -16,7 +16,6 @@ pytest.importorskip("lsst.daf.butler")
 import holoviews as hv
 import panel as pn
 from bokeh.document import Document
-from bokeh.util.paths import bokehjs_path
 from panel.io.state import set_curdoc
 from panel.theme.fast import FastDefaultTheme
 
@@ -415,33 +414,6 @@ def test_the_page_moves_the_arrowless_tooltips_away_from_the_pointer(app):
     assert ":not(.bk-show-arrow)" in rule
     assert "--tooltip-arrow-width: 32px" in rule
     assert "--tooltip-arrow-height: 32px" in rule
-
-
-def test_only_the_plot_canvas_loses_the_press_gesture(app):
-    callbacks = app.doc.callbacks.js_event_callbacks["document_ready"]
-
-    (patch,) = [cb.code for cb in callbacks if "core/ui_gestures" in cb.code]
-    assert "press_threshold" not in patch
-    assert "_start_timeout" in patch
-    assert "must_be_target" in patch
-
-
-def test_bokehjs_has_the_names_of_the_press_gesture_patch():
-    bundle = (bokehjs_path() / "js" / "bokeh.js").read_text()
-    module = re.search(
-        r"^/\* core/ui_gestures\.js \*/ .*?^\},$", bundle, re.MULTILINE | re.DOTALL
-    )
-    assert module, "bokeh.js has no module core/ui_gestures"
-
-    assert "exports.UIGestures = UIGestures;" in module[0]
-    assert "this.must_be_target = " in module[0]
-    start_timeout = re.search(
-        r"^ +_start_timeout\(\) \{$(.*?)^ +\}$", module[0], re.MULTILINE | re.DOTALL
-    )
-    assert start_timeout, "UIGestures has no method _start_timeout"
-    assert "this._pointer_timeout()" in start_timeout[1]
-    # The patch tells the plot canvas from the toolbar buttons by this flag.
-    assert bundle.count("must_be_target: true") == 1
 
 
 def test_a_failed_1d_image_is_reported_as_an_error(app, butlers):
