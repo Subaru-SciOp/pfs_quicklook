@@ -103,6 +103,11 @@ An interactive table showing details for each fiber:
 - **Object ID**: Object identifier
 - **OB Code**: Observation code (e.g., `obj_sky`, `obj_science`)
 - **RA** and **Dec**: Target coordinates
+- **AB mag**, with the columns **g**, **r**, **i**, **z** and **y**: AB magnitude of the target in each band. Hover over a header to see which filters go into the column
+  - The magnitude comes from the total flux of the target list, or from the PSF flux if there is no total flux
+  - The band is taken from the filter name. Gaia BP goes into **g**, Gaia G into **r**, and Gaia RP into **i**, as in the target uploader. Any other filter goes into the band that its name starts with (for example `r2_hsc` goes into **r**)
+  - A cell is empty when the fiber has no flux in that band, or when the flux is not positive
+  - A band that is empty for every fiber of the visit is hidden
 - **Catalog ID**: Catalog identifier
 - **Target Type**: Type of target
 - **Fiber Status**: Fiber status (e.g., `GOOD`, `BROKENFIBER`)
@@ -116,6 +121,7 @@ An interactive table showing details for each fiber:
   - Selected rows automatically update **Fiber ID** and **OB Code** widgets in sidebar
   - Selections sync bidirectionally: changes in sidebar also update table checkboxes
 - **Filtering**: Type in the box below a column header to filter by value. RA and Dec have no filter box
+  - The magnitude columns take a number and keep the rows with a magnitude less than or equal to it. Type `20` to keep the targets brighter than 20. Empty cells never pass this filter
 - **Visual styling**:
   - **Bold text**: SCIENCE targets with GOOD status (important targets)
   - **Bold gray**: SCIENCE targets with problematic status
