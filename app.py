@@ -652,6 +652,8 @@ def load_data_callback(event=None):
                 "catId": "right",
             },
             formatters={
+                # Bokeh's default integer format is "0,0", which prints 1,368
+                "fiberId": NumberFormatter(format="0"),
                 "catId": NumberFormatter(format="0"),
                 **{
                     f"mag_{band}": NumberFormatter(format="0.00", nan_format="")

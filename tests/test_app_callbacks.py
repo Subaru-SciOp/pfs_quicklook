@@ -218,6 +218,14 @@ def test_target_table_shows_the_magnitudes_and_hides_the_empty_bands(app):
     assert sorted(table.hidden_columns) == ["mag_y", "mag_z"]
 
 
+def test_target_table_prints_the_fiber_id_without_a_thousands_separator(app):
+    load(app, VISIT)
+
+    table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+
+    assert table.formatters["fiberId"].format == "0"
+
+
 def test_magnitude_columns_filter_by_limit_and_keep_empty_cells_last(app):
     load(app, VISIT)
 
