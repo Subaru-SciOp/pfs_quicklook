@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 import panel as pn
-from bokeh.models import CustomJS
 from bokeh.models.widgets.tables import NumberFormatter
 from loguru import logger
 from panel.io.notifications import NotificationArea
@@ -43,27 +42,6 @@ NotificationArea._scripts = {
     name: script.replace("for (notification of", "for (const notification of")
     for name, script in NotificationArea._scripts.items()
 }
-
-# BokehJS turns a button press held for 300 ms without a 5 px move into a
-# press gesture and then ignores the drag, so a box zoom that starts after a
-# pause draws no rectangle (#155). The toolbar buttons of box zoom, pan and
-# save open their menu with the same gesture, so it is turned off only for the
-# plot canvas, the one UIGestures that BokehJS creates with must_be_target.
-# A second run wraps the wrapper with the same test, which changes nothing.
-# test_bokehjs_has_the_names_of_the_press_gesture_patch fails if these private
-# names change.
-pn.state.curdoc.js_on_event(
-    "document_ready",
-    CustomJS(
-        code="""
-const gestures = Bokeh.require("core/ui_gestures").UIGestures.prototype;
-const start_timeout = gestures._start_timeout;
-gestures._start_timeout = function () {
-  if (!this.must_be_target) start_timeout.call(this);
-};
-"""
-    ),
-)
 
 # Log application version on module load
 logger.info(f"PFS QuickLook version: {__version__}")
