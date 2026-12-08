@@ -631,8 +631,9 @@ def load_data_callback(event=None):
             selectable="checkbox",
             layout="fit_columns",  # Changed from fit_data_table to fit_columns
             frozen_columns=["fiberId"],  # Freeze fiberId column to ensure visibility
-            # OB Code alone has no width: a column without a width shrinks to
-            # 40 px on a narrow table (measured with Panel 1.11.2).
+            # Every column but OB Code has a width, so OB Code takes the rest.
+            # A column without a width shrinks to 40 px on a narrow table
+            # (measured with Panel 1.11.2).
             widths={
                 "fiberId": 90,
                 "spectrograph": 50,
