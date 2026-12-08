@@ -222,14 +222,17 @@ def test_magnitude_columns_filter_by_limit_and_keep_empty_cells_last(app):
     load(app, VISIT)
 
     table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+    sent = table.get_root()  # the model that goes to the browser
 
-    assert table.configuration["columnDefaults"]["sorterParams"] == {
+    assert sent.configuration["columnDefaults"]["sorterParams"] == {
         "alignEmptyValues": "bottom"
     }
-    for band in "grizy":
-        assert table.header_filters[f"mag_{band}"]["type"] == "number"
-        assert table.header_filters[f"mag_{band}"]["func"] == "<="
-        assert table.formatters[f"mag_{band}"].nan_format == ""
+    group = next(c for c in sent.configuration["columns"] if c.get("title") == "AB mag")
+    assert [c["field"] for c in group["columns"]] == [f"mag_{b}" for b in "grizy"]
+    for column in group["columns"]:
+        assert column["headerFilter"] == "number"
+        assert column["headerFilterFunc"] == "<="
+    assert all(table.formatters[f"mag_{b}"].nan_format == "" for b in "grizy")
 
 
 def test_names_with_no_band_are_logged_once_per_frame():
