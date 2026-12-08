@@ -36,7 +36,6 @@ VISIT, OTHER_VISIT = 100001, 100002
 CONFIG_FIBERS = [1, 2, 3, 4]
 OB_CODES = {1: "eng", 2: "star", 3: "galaxy", 4: "galaxy"}
 # Per fiber: filter names, and the AB magnitude of each slot (total, psf flux)
-# Fiber 1 has no slot, fibers 3 and 4 have no total flux or no flux at all
 FILTERS = {
     1: [],
     2: ["g_ps1", "r_ps1"],
@@ -45,7 +44,6 @@ FILTERS = {
 }
 TOTAL_MAGS = {1: [], 2: [20.0, 21.0], 3: [np.nan] * 3, 4: [np.nan]}
 PSF_MAGS = {1: [], 2: [np.nan, np.nan], 3: [18.0, 19.0, 17.0], 4: [np.nan]}
-# What the table shows: g, r, i; z and y are empty in this visit
 TABLE_MAGS = {
     1: [np.nan, np.nan, np.nan],
     2: [20.0, 21.0, np.nan],
@@ -218,6 +216,20 @@ def test_target_table_shows_the_magnitudes_and_hides_the_empty_bands(app):
     assert table.titles["mag_g"] == "g"
     assert table.groups == {"AB mag": [f"mag_{b}" for b in "grizy"]}
     assert sorted(table.hidden_columns) == ["mag_y", "mag_z"]
+
+
+def test_magnitude_columns_filter_by_limit_and_keep_empty_cells_last(app):
+    load(app, VISIT)
+
+    table = app.ns["pane_pfsconfig"].select(pn.widgets.Tabulator)[0]
+
+    assert table.configuration["columnDefaults"]["sorterParams"] == {
+        "alignEmptyValues": "bottom"
+    }
+    for band in "grizy":
+        assert table.header_filters[f"mag_{band}"]["type"] == "number"
+        assert table.header_filters[f"mag_{band}"]["func"] == "<="
+        assert table.formatters[f"mag_{band}"].nan_format == ""
 
 
 def test_names_with_no_band_are_logged_once_per_frame():

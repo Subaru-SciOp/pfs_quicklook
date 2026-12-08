@@ -77,7 +77,7 @@ def test_total_flux_wins_over_psf_flux():
         psfFlux=[[ZERO_MAG_FLUX / 100, ZERO_MAG_FLUX / 100]],
     )
     assert result["g"][0] == pytest.approx(0.0, abs=1e-3)
-    assert result["r"][0] == pytest.approx(5.0, abs=1e-3)  # falls back to psfFlux
+    assert result["r"][0] == pytest.approx(5.0, abs=1e-3)
 
 
 def test_fiber_flux_is_used_last():
