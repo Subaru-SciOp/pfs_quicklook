@@ -9,6 +9,7 @@ This file holds what the code does not say. For what the app does, read the user
 - `app.py`: widgets, callbacks, session state, layout. `panel serve` runs it once for each browser session.
 - `quicklook_core.py`: Butler access, visit discovery, 2D image building, 1D plots. Needs the LSST stack.
 - `display_range.py`, `screen_resolution.py`, `spectrum_binning.py`: display statistics, screen-resolution views, binning. They do not import the LSST stack.
+- `fiber_marks.py`: thinned fiber traces and the geometry of the marks of the selected fibers. It imports only numpy.
 - `target_magnitudes.py`: AB magnitudes of the targets from the pfsConfig fluxes. It imports only numpy.
 - `version.py`: version string from Git tags.
 - `scripts/install_userlib.bash`, `scripts/stack_dists.py`: build the directory of extra Python packages.
@@ -36,14 +37,14 @@ For a test server, run `python -m panel serve app.py --port <free port> --static
 
 The four data keys of `.env` (see [.env.example](.env.example)) are read at every session start. `launch_app.bash` reads `PFS_APP_HOSTNAME` and `LSST_PYTHON_USERLIB` once, at launch.
 
-| Variable | Meaning |
-|---|---|
-| `PFS_DATASTORE` | Butler datastore path |
-| `PFS_BASE_COLLECTION` | Base collection. The collection of a visit is `<base>/<visit>` |
-| `PFS_OBSDATE_UTC` | `YYYY-MM-DD`, or `TODAY` for the UTC date at session start |
-| `PFS_VISIT_REFRESH_INTERVAL` | Seconds between visit list refreshes. 0 turns the refresh off |
-| `PFS_APP_HOSTNAME` | Host that may run the app. Also the websocket origin |
-| `LSST_PYTHON_USERLIB` | Directory of the packages that the stack lacks |
+| Variable                     | Meaning                                                        |
+| ---------------------------- | -------------------------------------------------------------- |
+| `PFS_DATASTORE`              | Butler datastore path                                          |
+| `PFS_BASE_COLLECTION`        | Base collection. The collection of a visit is `<base>/<visit>` |
+| `PFS_OBSDATE_UTC`            | `YYYY-MM-DD`, or `TODAY` for the UTC date at session start     |
+| `PFS_VISIT_REFRESH_INTERVAL` | Seconds between visit list refreshes. 0 turns the refresh off  |
+| `PFS_APP_HOSTNAME`           | Host that may run the app. Also the websocket origin           |
+| `LSST_PYTHON_USERLIB`        | Directory of the packages that the stack lacks                 |
 
 `launch_app.bash` exports `.env` into the server's environment, and a reload does not unset variables. A key deleted from `.env` keeps its old value until the server restarts.
 
@@ -72,6 +73,7 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 ### Display
 
 - Images go to the browser as raw float32 values at screen resolution, with a linear color mapper. The range selector changes the limits of the Bokeh color mapper and sends no image data. A re-render resets the limits, so the `on_mapper` plot hook applies the selector's value on every render.
+- Measured cost of one full-view resample in `screen_resolution` on the 40-core server, as a baseline for changes there: about 20 ms for a 4k 2D image, 35 ms with the overlay, 80 ms for the 1D Image.
 - WebGL is off (`hv.renderer("bokeh").webgl = False`). Firefox over VPN fails with `(regl) invalid width`. Chrome works with WebGL, but the app cannot choose the browser.
 - The fiber marks of the 2D images and of the 1D Image are drawn from `schedule_fiber_marks_update`, which only schedules the write with `doc.add_next_tick_callback`. Each image registers a `draw(fiber_ids)` function with `on_marks`, and the app keeps them in `fiber_marks` of the session state, one registry for each group of images. Setting the data of the 12 sources from the watcher inside `pn.io.unlocked()` fails with `RuntimeError: _pending_writes should be non-None when we have a document lock ...` after the first source, because another callback of the same session ends the document hold while the loop runs. A next-tick callback holds the document for the whole loop. The marks have their own watcher on `fibers_mc`, because `on_fiber_change` returns early while the app syncs the widgets.
 - BokehJS turns a button press that is held for 300 ms without a 5 px move into a press gesture and then ignores the drag, so a box zoom that starts after a pause draws nothing. This is stock Bokeh behavior and the app leaves it as it is. Turning it off for the plot canvas alone needs private BokehJS names (`UIGestures._start_timeout`, `must_be_target`), and the toolbar buttons open their menus with the same gesture. #156 has the patch that was removed, and #155 the report.
@@ -91,8 +93,6 @@ Build the userlib with `bash scripts/install_userlib.bash`, and rebuild it after
 ## Not implemented
 
 Multi-visit stacking is not implemented, and it is not planned until a user asks for it. #133 records that decision and the other ideas that were dropped.
-
-Measured cost of one full-view resample in `screen_resolution` on the 40-core server, as a baseline for changes there: about 20 ms for a 4k 2D image, 35 ms with the overlay, 80 ms for the 1D Image.
 
 ## Contact
 
